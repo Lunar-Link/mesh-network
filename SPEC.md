@@ -453,9 +453,11 @@ One command per line, space-separated fields, text to the end of the line.
 | `links` | Dump the neighbor table with ETX, RSSI, SNR, state, and per neighbor (Rev. 3) `phi` (φ now), `hello_at_ms` (last HELLO, node clock), `hello_ms` and `hello_sd_ms` (mean and deviation of its periodic HELLO interval). |
 | `routes` | Dump the route table. |
 | `msgs` | Dump every message this node originated or holds, with state. |
-| `stats` | Dump counters: frames sent and received by type, tag failures, acknowledgment timeouts, duplicates, ids accepted outside the dedup window, evictions, expiries, airtime. |
+| `stats` | Dump counters: frames sent and received by type, tag failures, frames dropped by the ignore list (`rx_ignored`), acknowledgment timeouts, duplicates, ids accepted outside the dedup window, evictions, expiries, airtime. |
 | `status` | Send a status broadcast now. |
 | `ping` | Send a ping HELLO now; neighbors answer with a triggered HELLO (Section 7.1, Rev. 3). Fails with `too_soon` within `LMESH_TRIGGER_MIN_GAP_MS` of the last ping. |
+| `ignore [<id>]` | Testing aid (issue 24): add `id` to this node's ignore list, then reply `{"ok":true,"ignored":[...]}` with the whole list (no `id`: just list it). Every frame whose transmitter is on the list is dropped right after the integrity check and counted in `rx_ignored`, and an ignored neighbor is declared down at once. Because this node then never lists the ignored node in its HELLOs or acknowledges its frames, the other node sees a one-way link and stops using it too, so setting it on one side is enough. The ignored node is still a valid destination and is reached through relays. Held in RAM only; a restart clears it. Fails with `bad_id` for 0, 255 or this node's own id. |
+| `unignore <id\|all>` | Remove `id`, or every id, from the ignore list; replies as `ignore`. |
 
 Every command is answered by one JSON line with `"ok":true` or `"ok":false` and a reason. Dumps are answered by one JSON line per row followed by `{"end":"<command>"}`.
 

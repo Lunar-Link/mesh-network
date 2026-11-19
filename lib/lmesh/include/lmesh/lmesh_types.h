@@ -212,6 +212,7 @@ typedef struct lmesh_stats {
     uint32_t record_crc_errors;
     uint32_t airtime_ms;
     uint32_t dedup_outside;
+    uint32_t rx_ignored;
 } lmesh_stats;
 
 #endif

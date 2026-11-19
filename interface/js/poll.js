@@ -29,6 +29,8 @@ async function refresh() {
     st.nodes = await dump("nodes");
     st.msgs = await dump("msgs");
     st.stats = (await dump("stats"))[0] || null;
+    const ig = await command("ignore", true, { accept: o => Array.isArray(o.ignored) });
+    st.ignored = ig.ok ? ig.ignored : null;  // null: firmware without the ignore command
     for (const r of st.msgs) {
       if (st.ident && r.origin === st.ident.id && r.role !== "relay") {
         const key = `${r.origin}:${r.id}`;

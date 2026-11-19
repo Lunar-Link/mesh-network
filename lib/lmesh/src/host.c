@@ -564,6 +564,42 @@ static const char *cmd_cancel(lmesh_node *node, jw *w, cursor *c)
     return NULL;
 }
 
+/* ignore [id], unignore <id|all>: change the ignore list if asked, then reply with the whole list */
+static const char *cmd_ignore(lmesh_node *node, jw *w, cursor *c, bool on)
+{
+    token t;
+    if (next_token(c, &t)) {
+        uint32_t v;
+        if (!on && tok_is(&t, "all")) {
+            memset(node->ignore, 0, sizeof node->ignore);
+        } else if (!parse_u32(&t, &v) || v == LMESH_ID_NONE || v >= LMESH_ID_ALL) {
+            return "bad_id";
+        } else if (lmesh_ignore(node, (lmesh_node_id)v, on) != LMESH_OK) {
+            return "bad_id";
+        }
+    } else if (!on) {
+        return "missing_argument";
+    }
+    if (!at_end(c)) {
+        return "unexpected_argument";
+    }
+    jw_str(w, "{\"ok\":true");
+    jw_key(w, "ignored");
+    jw_ch(w, '[');
+    bool first = true;
+    for (uint32_t id = 1; id < LMESH_ID_ALL; id++) {
+        if (lmesh_ignored(node, (lmesh_node_id)id)) {
+            if (!first) {
+                jw_ch(w, ',');
+            }
+            jw_u32(w, id);
+            first = false;
+        }
+    }
+    jw_str(w, "]}\n");
+    return NULL;
+}
+
 static void cmd_id(lmesh_node *node, jw *w)
 {
     size_t slen = node->ident.station_id_len;
@@ -791,6 +827,7 @@ static void dump_stats(lmesh_node *node, jw *w)
     jw_ku(w, "rx_bad_tag", s.rx_bad_tag);
     jw_ku(w, "rx_foreign", s.rx_foreign);
     jw_ku(w, "rx_malformed", s.rx_malformed);
+    jw_ku(w, "rx_ignored", s.rx_ignored);
     jw_ku(w, "ack_timeouts", s.ack_timeouts);
     jw_ku(w, "link_failures", s.link_failures);
     jw_ku(w, "dup_hop", s.dup_hop);
@@ -825,6 +862,12 @@ static const char *run_command(lmesh_node *node, jw *w, cursor *c)
     }
     if (tok_is(&cmd, "cancel")) {
         return cmd_cancel(node, w, c);
+    }
+    if (tok_is(&cmd, "ignore")) {
+        return cmd_ignore(node, w, c, true);
+    }
+    if (tok_is(&cmd, "unignore")) {
+        return cmd_ignore(node, w, c, false);
     }
 
     void (*simple)(lmesh_node *, jw *) = NULL;

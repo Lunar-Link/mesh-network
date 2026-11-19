@@ -144,6 +144,29 @@ static void test_basic_commands(void)
     EXPECT_CMD("ping now", FAILS("unexpected_argument"));
 }
 
+static void test_ignore(void)
+{
+    fresh();
+    EXPECT_CMD("ignore", "{\"ok\":true,\"ignored\":[]}\n");
+    EXPECT_CMD("ignore 3", "{\"ok\":true,\"ignored\":[3]}\n");
+    EXPECT_CMD("ignore 254", "{\"ok\":true,\"ignored\":[3,254]}\n");
+    EXPECT_CMD("ignore 3", "{\"ok\":true,\"ignored\":[3,254]}\n");
+    EXPECT_CMD("ignore", "{\"ok\":true,\"ignored\":[3,254]}\n");
+    EXPECT_CMD("ignore 7", FAILS("bad_id"));
+    EXPECT_CMD("ignore 0", FAILS("bad_id"));
+    EXPECT_CMD("ignore 255", FAILS("bad_id"));
+    EXPECT_CMD("ignore x", FAILS("bad_id"));
+    EXPECT_CMD("ignore all", FAILS("bad_id"));
+    EXPECT_CMD("ignore 3 4", FAILS("unexpected_argument"));
+    CHECK(lmesh_ignored(&node, 3) && lmesh_ignored(&node, 254) && !lmesh_ignored(&node, 4));
+    EXPECT_CMD("unignore", FAILS("missing_argument"));
+    EXPECT_CMD("unignore 254", "{\"ok\":true,\"ignored\":[3]}\n");
+    EXPECT_CMD("unignore 9", "{\"ok\":true,\"ignored\":[3]}\n");
+    EXPECT_CMD("ignore 9", "{\"ok\":true,\"ignored\":[3,9]}\n");
+    EXPECT_CMD("unignore all", "{\"ok\":true,\"ignored\":[]}\n");
+    CHECK(!lmesh_ignored(&node, 3));
+}
+
 static void test_send(void)
 {
     fresh();
@@ -375,7 +398,7 @@ static void test_dumps(void)
                        "{\"end\":\"msgs\"}\n");
 
     EXPECT_CMD("stats", "{\"tx_frames\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],\"rx_frames\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"
-                        "\"rx_bad_tag\":0,\"rx_foreign\":0,\"rx_malformed\":0,\"ack_timeouts\":0,\"link_failures\":0,"
+                        "\"rx_bad_tag\":0,\"rx_foreign\":0,\"rx_malformed\":0,\"rx_ignored\":0,\"ack_timeouts\":0,\"link_failures\":0,"
                         "\"dup_hop\":0,\"dup_relay\":0,\"dup_dest\":0,\"dedup_outside\":0,\"evicted\":0,\"expired\":0,\"delivered\":0,"
                         "\"hop_limit_drops\":0,\"record_crc_errors\":0,\"airtime_ms\":0}\n{\"end\":\"stats\"}\n");
     node.stats.tx_frames[0] = 5;
@@ -384,6 +407,7 @@ static void test_dumps(void)
     node.stats.rx_bad_tag = 1;
     node.stats.rx_foreign = 2;
     node.stats.rx_malformed = 3;
+    node.stats.rx_ignored = 15;
     node.stats.ack_timeouts = 4;
     node.stats.link_failures = 5;
     node.stats.dup_hop = 6;
@@ -397,7 +421,7 @@ static void test_dumps(void)
     node.stats.record_crc_errors = 13;
     node.stats.airtime_ms = 123456;
     EXPECT_CMD("stats", "{\"tx_frames\":[5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],\"rx_frames\":[0,0,4294967295,0,0,0,0,0,0,0,0,0,0,0,0,0],"
-                        "\"rx_bad_tag\":1,\"rx_foreign\":2,\"rx_malformed\":3,\"ack_timeouts\":4,\"link_failures\":5,"
+                        "\"rx_bad_tag\":1,\"rx_foreign\":2,\"rx_malformed\":3,\"rx_ignored\":15,\"ack_timeouts\":4,\"link_failures\":5,"
                         "\"dup_hop\":6,\"dup_relay\":7,\"dup_dest\":8,\"dedup_outside\":14,\"evicted\":9,\"expired\":10,\"delivered\":11,"
                         "\"hop_limit_drops\":12,\"record_crc_errors\":13,\"airtime_ms\":123456}\n{\"end\":\"stats\"}\n");
 }
@@ -716,6 +740,7 @@ static void test_event_truncation(void)
 int main(void)
 {
     test_basic_commands();
+    test_ignore();
     test_send();
     test_cmd_tel();
     test_cancel();

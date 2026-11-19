@@ -67,6 +67,12 @@ try {
       <span class="tools" id="node-tools" hidden><button id="btn-unpick" data-tip="Show this node again (Esc).">← This node</button></span></h2>
     <div id="self-view">
       <div class="kv" id="self"></div>
+      <div class="ignore" id="ignore-row" hidden>
+        <span class="term" data-term="Ignore">Ignore</span>
+        <span id="ignore-list"></span>
+        <input id="ignore-id" type="number" min="1" max="254" placeholder="node" aria-label="Node id to ignore">
+        <button id="btn-ignore" type="button">Add</button>
+      </div>
       <details class="adv">
         <summary>More node statistics</summary>
         <div class="kv" id="self-more" style="margin-top:8px"></div>
