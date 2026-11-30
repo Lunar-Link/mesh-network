@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "link.h"
 #include "lmesh/lmesh.h"
 #include "status.h"
 
@@ -486,6 +487,16 @@ static void test_table_full(void)
     CHECK(lmesh_status_entry(&b, 150) != NULL);
 }
 
+static bool status_queued(const lmesh_node *n)
+{
+    for (size_t i = 0; i < LMESH_TXQ_SIZE; i++) {
+        if (n->link.queue[i].used && n->link.queue[i].owner == LMESH_OWNER_FLOOD) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void test_schedule(void)
 {
     clock_ms = 0xFFF00000u;
@@ -509,9 +520,11 @@ static void test_schedule(void)
         CHECK(a.status.next_ms == due);
         CHECK(a.next_wake_ms == due);
 
+        memset(a.link.queue, 0, sizeof a.link.queue);
         a.now_ms = due + i % 7u;
         a.next_wake_ms = a.now_ms + 0x10000000u;
         lmesh_status_tick(&a);
+        CHECK(status_queued(&a));
         uint32_t gap = a.status.next_ms - a.now_ms;
         CHECK(gap >= LMESH_STATUS_PERIOD_MS - LMESH_STATUS_JITTER_MS);
         CHECK(gap <= LMESH_STATUS_PERIOD_MS + LMESH_STATUS_JITTER_MS);
@@ -525,6 +538,39 @@ static void test_schedule(void)
     clock_ms = a.now_ms + 10;
     lmesh_tick(&a);
     CHECK(lmesh_next_wake_ms(&a) <= a.status.next_ms - a.now_ms);
+}
+
+static void test_retry(void)
+{
+    clock_ms = 1000;
+    setup(&a, 5, "N0RTY");
+    memset(a.link.queue, 0, sizeof a.link.queue);
+    for (size_t i = 0; i < LMESH_TXQ_SIZE; i++) {
+        a.link.queue[i].used = true;
+    }
+    uint8_t seq = a.flood.own_seq;
+
+    for (int i = 0; i < 3; i++) {
+        a.now_ms = a.status.next_ms;
+        a.next_wake_ms = a.now_ms + 0x10000000u;
+        lmesh_status_tick(&a);
+        CHECK(a.status.next_ms == a.now_ms + LMESH_STATUS_RETRY_MS);
+        CHECK(a.next_wake_ms == a.status.next_ms);
+        CHECK(a.status.reset_flag);
+        CHECK(a.flood.own_seq == seq);
+        CHECK(!status_queued(&a));
+    }
+
+    memset(a.link.queue, 0, sizeof a.link.queue);
+    a.now_ms = a.status.next_ms;
+    a.next_wake_ms = a.now_ms + 0x10000000u;
+    lmesh_status_tick(&a);
+    CHECK(status_queued(&a));
+    CHECK(!a.status.reset_flag);
+    CHECK(a.flood.own_seq == (uint8_t)(seq + 1u));
+    uint32_t gap = a.status.next_ms - a.now_ms;
+    CHECK(gap >= LMESH_STATUS_PERIOD_MS - LMESH_STATUS_JITTER_MS);
+    CHECK(gap <= LMESH_STATUS_PERIOD_MS + LMESH_STATUS_JITTER_MS);
 }
 
 static void test_uptime(void)
@@ -583,6 +629,7 @@ int main(void)
     test_own_origin();
     test_table_full();
     test_schedule();
+    test_retry();
     test_uptime();
     test_over_air();
 
