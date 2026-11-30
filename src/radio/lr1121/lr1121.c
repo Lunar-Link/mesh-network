@@ -2,9 +2,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "base64url.h"
 #include "board.h"
 #include "console.h"
 #include "lr1121.h"
+#include "node_config.h"
 #include "radio.h"
 
 /* RF settings, each overridable with a -D flag; every module in the network must match. */
@@ -145,7 +147,18 @@
 #define LR1121_TEST_CW_MS 0 /* above 0: unmodulated carrier for this long after bring-up, for the power check */
 #endif
 
+/* 1: send each frame the way a REYAX RYLR498 sends AT+SEND=0 (a 5-byte header, then the frame as base64url text), so
+   REYAX nodes hear this one. 0: raw frames, for a network of LR1121 nodes only. Either form is accepted on receive. */
+#ifndef LR1121_REYAX
+#define LR1121_REYAX 1
+#endif
+#ifndef LR1121_RX_DUMP
+#define LR1121_RX_DUMP 0 /* 1: print the first bytes of every received packet on the console, for the bench */
+#endif
+
 _Static_assert(LR1121_HF == 0 || LR1121_HF == 1, "LR1121_HF is 0 or 1");
+_Static_assert(LR1121_REYAX == 0 || LR1121_REYAX == 1, "LR1121_REYAX is 0 or 1");
+_Static_assert(NODE_ID >= 1 && NODE_ID <= 254, "NODE_ID is 1 to 254");
 _Static_assert(BAND_OK, "the Core1121-LF covers 410-510 MHz on the sub-GHz path, 1900-2100 and 2400-2500 MHz on the HF path");
 _Static_assert(POWER_OK, "the module allows -9 to +22 dBm on the sub-GHz path and -18 to +13 dBm on the HF path");
 _Static_assert(PA_OK, "PA duty and size outside the manual's ranges for this path");
@@ -244,7 +257,17 @@ _Static_assert(LR1121_BAND_HZ >= LR1121_CAL_FREQ1 * 4000000 && LR1121_BAND_HZ <=
 #define RETRY_MS 2000u
 #define CAD_WAIT_MS (LR1121_CAD_SYMBOLS * TSYM_US / 1000u + 20u)
 #define PREAMBLE_HOLD_MS ((LR1121_PREAMBLE + 13u) * TSYM_US / 1000u)
-#define SPI_MAX (2u + LMESH_MAX_FRAME)
+/* REYAX on-air header: destination and source address (little-endian, destination 0 is every module), payload length */
+#define REYAX_HEADER 5u
+#define REYAX_MAX (REYAX_HEADER + BASE64URL_LEN(LMESH_MAX_FRAME))
+#if LR1121_REYAX
+#define AIR_LEN(n) (REYAX_HEADER + BASE64URL_LEN(n))
+#else
+#define AIR_LEN(n) (n)
+#endif
+#define RX_MAX (REYAX_MAX > LMESH_MAX_FRAME ? REYAX_MAX : LMESH_MAX_FRAME)
+#define SPI_MAX (2u + RX_MAX)
+_Static_assert(REYAX_MAX <= 240u + REYAX_HEADER, "the REYAX modules carry at most 240 characters");
 
 typedef struct step {
     uint8_t len;
@@ -376,7 +399,7 @@ static bool set_packet(size_t payload)
 static bool start_rx(void)
 {
     static const uint8_t cmd[] = {OP(OP_SET_RX), 0xFF, 0xFF, 0xFF};
-    if (!set_packet(LMESH_MAX_FRAME) || !write_cmd(cmd, sizeof cmd)) {
+    if (!set_packet(RX_MAX) || !write_cmd(cmd, sizeof cmd)) {
         return false;
     }
     rx_on = true;
@@ -433,9 +456,9 @@ static void report_ready(void)
     char text[200];
     snprintf(text, sizeof text,
              "{\"ev\":\"radio\",\"driver\":\"lr1121\",\"state\":\"ready\",\"version\":\"%s\",\"band_hz\":%lu,\"sf\":%d,\"bw\":%d,"
-             "\"cr\":%d,\"preamble\":%d,\"power_dbm\":%d}",
+             "\"cr\":%d,\"preamble\":%d,\"power_dbm\":%d,\"framing\":\"%s\"}",
              version, (unsigned long)LR1121_BAND_HZ, LR1121_SF, LR1121_BW <= 6 ? LR1121_BW + 3 : LR1121_BW, LR1121_CR,
-             LR1121_PREAMBLE, LR1121_POWER_DBM);
+             LR1121_PREAMBLE, LR1121_POWER_DBM, LR1121_REYAX ? "reyax" : "raw");
     console_line(text);
 }
 
@@ -545,10 +568,36 @@ static void run_step(lmesh_node *node)
     }
 }
 
+/* A REYAX packet's frame, or 0 if the packet is not one: header length byte matching, then valid base64url text. */
+static size_t reyax_unwrap(const uint8_t *air, size_t len, uint8_t *frame)
+{
+    if (len <= REYAX_HEADER || air[4] != len - REYAX_HEADER) {
+        return 0;
+    }
+    return base64url_decode((const char *)&air[REYAX_HEADER], len - REYAX_HEADER, frame, LMESH_MAX_FRAME);
+}
+
+#if LR1121_RX_DUMP
+static void dump_rx(const uint8_t *air, size_t len, size_t flen)
+{
+    char text[120];
+    int n = snprintf(text, sizeof text, "{\"ev\":\"radio\",\"driver\":\"lr1121\",\"state\":\"rx\",\"len\":%u,\"frame\":%u,\"head\":\"",
+                     (unsigned)len, (unsigned)flen);
+    for (size_t i = 0; i < len && i < 16u && n > 0 && (size_t)n + 5u < sizeof text; i++) {
+        n += snprintf(&text[n], sizeof text - (size_t)n, "%02x", air[i]);
+    }
+    if (n > 0 && (size_t)n + 3u < sizeof text) {
+        snprintf(&text[n], sizeof text - (size_t)n, "\"}");
+    }
+    console_line(text);
+}
+#endif
+
 static void receive(lmesh_node *node)
 {
     static const uint8_t get_buffer[] = {OP(OP_GET_RX_BUFFER)};
     static const uint8_t get_status[] = {OP(OP_GET_PACKET_STATUS)};
+    uint8_t air[RX_MAX];
     uint8_t frame[LMESH_MAX_FRAME];
 
     if (!read_cmd(get_buffer, sizeof get_buffer, 2)) {
@@ -557,18 +606,30 @@ static void receive(lmesh_node *node)
     }
     size_t len = in_buf[1];
     uint8_t start = in_buf[2];
-    if (len == 0 || len > LMESH_MAX_FRAME || !read_cmd(get_status, sizeof get_status, 3)) {
+    if (len == 0 || len > RX_MAX || !read_cmd(get_status, sizeof get_status, 3)) {
         rx_bad++;
         return;
     }
     int16_t rssi = (int16_t)(-(int)in_buf[1] / 2);
     int8_t snr = (int8_t)((int8_t)in_buf[2] / 4);
-    if (!read_buffer(start, frame, len)) {
+    if (!read_buffer(start, air, len)) {
+        rx_bad++;
+        return;
+    }
+    size_t flen = reyax_unwrap(air, len, frame);
+    if (flen == 0 && len <= LMESH_MAX_FRAME) {
+        memcpy(frame, air, len);
+        flen = len;
+    }
+#if LR1121_RX_DUMP
+    dump_rx(air, len, flen);
+#endif
+    if (flen == 0) {
         rx_bad++;
         return;
     }
     rx_frames++;
-    lmesh_radio_rx(node, frame, len, rssi, snr);
+    lmesh_radio_rx(node, frame, flen, rssi, snr);
 }
 
 /* Handles the pending interrupt flags; true if the library was told something. */
@@ -589,7 +650,7 @@ static bool service(lmesh_node *node)
     }
     if (irq & IRQ_HEADER_VALID) {
         rx_hold = true;
-        rx_until = now + radio_airtime_ms(LMESH_MAX_FRAME);
+        rx_until = now + (lora_airtime_us(RX_MAX) + 999u) / 1000u + LR1121_TX_MARGIN_MS;
     }
     if (irq & (IRQ_RX_DONE | IRQ_HEADER_ERROR | IRQ_CRC_ERROR)) {
         rx_hold = false;
@@ -627,7 +688,7 @@ void radio_init(void)
 
 uint32_t radio_airtime_ms(size_t len)
 {
-    return (lora_airtime_us(len) + 999u) / 1000u + LR1121_TX_MARGIN_MS;
+    return (lora_airtime_us(AIR_LEN(len)) + 999u) / 1000u + LR1121_TX_MARGIN_MS;
 }
 
 int radio_send(const uint8_t *frame, size_t len)
@@ -637,13 +698,24 @@ int radio_send(const uint8_t *frame, size_t len)
     if (st != S_IDLE || len == 0 || len > LMESH_MAX_FRAME) {
         return -1;
     }
-    if (!set_standby(STANDBY_XOSC) || !set_packet(len)) {
+    size_t air = AIR_LEN(len);
+    if (!set_standby(STANDBY_XOSC) || !set_packet(air)) {
         fail(NULL, "spi");
         return -1;
     }
     memcpy(out_buf, head, sizeof head);
+#if LR1121_REYAX
+    uint8_t *h = &out_buf[sizeof head];
+    h[0] = 0;
+    h[1] = 0;
+    h[2] = (uint8_t)NODE_ID;
+    h[3] = 0;
+    h[4] = (uint8_t)(air - REYAX_HEADER);
+    (void)base64url_encode(frame, len, (char *)&h[REYAX_HEADER]);
+#else
     memcpy(&out_buf[sizeof head], frame, len);
-    if (!transfer(sizeof head + len) || !write_cmd(set_tx, sizeof set_tx)) {
+#endif
+    if (!transfer(sizeof head + air) || !write_cmd(set_tx, sizeof set_tx)) {
         fail(NULL, "spi");
         return -1;
     }

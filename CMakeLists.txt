@@ -76,16 +76,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set_source_files_properties(src/radio/lr1121/lr1121.c PROPERTIES COMPILE_DEFINITIONS
                                 "lmesh_radio_rx=driver_radio_rx;lmesh_radio_tx_done=driver_radio_tx_done")
     function(lr1121_add_test name)
-        add_executable(${name} tests/unit/test_lr1121.c src/radio/lr1121/lr1121.c)
+        add_executable(${name} tests/unit/test_lr1121.c src/radio/lr1121/lr1121.c src/base64url.c)
         target_link_libraries(${name} PRIVATE lmesh)
         target_include_directories(${name} BEFORE PRIVATE tests/unit/lr1121_fake include src/radio/lr1121 lib/lmesh/src)
         target_compile_definitions(${name} PRIVATE ${ARGN})
         lmesh_warnings(${name})
         add_test(NAME ${name} COMMAND ${name})
     endfunction()
-    lr1121_add_test(test_lr1121 TEST_HF=0)
-    lr1121_add_test(test_lr1121_hf TEST_HF=1 LR1121_HF=1)
-    lr1121_add_test(test_lr1121_cw TEST_CW_MS=100 LR1121_TEST_CW_MS=100)
+    lr1121_add_test(test_lr1121 TEST_HF=0 LR1121_REYAX=0)
+    lr1121_add_test(test_lr1121_hf TEST_HF=1 LR1121_HF=1 LR1121_REYAX=0)
+    lr1121_add_test(test_lr1121_cw TEST_CW_MS=100 LR1121_TEST_CW_MS=100 LR1121_REYAX=0)
+    lr1121_add_test(test_lr1121_reyax TEST_REYAX=1 NODE_ID=7)
 
     # The RYLR498 driver against a fake module behind the serial interface, renamed the same way.
     set_source_files_properties(src/radio/rylr498/rylr498.c PROPERTIES COMPILE_DEFINITIONS
