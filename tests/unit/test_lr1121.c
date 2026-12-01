@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "base64url.h"
 #include "board.h"
 #include "link.h"
 #include "lr1121.h"
@@ -13,6 +14,12 @@
 #ifndef TEST_CW_MS
 #define TEST_CW_MS 0
 #endif
+#ifndef TEST_REYAX
+#define TEST_REYAX 0 /* 1: the driver's default REYAX framing, built with NODE_ID=7 */
+#endif
+
+/* Receive accepts the largest REYAX packet: a 5-byte header and a full frame as base64url text. */
+#define RX_MAX (5u + (LMESH_MAX_FRAME * 4u + 2u) / 3u)
 
 static int failures;
 static int checks;
@@ -47,6 +54,9 @@ static int checks;
 /* The 30-byte and 120-byte airtimes from the time-on-air formula at SF9, 125 kHz, CR 4/5, preamble 12, rounded up. */
 #define AIR_30_MS 243u
 #define AIR_120_MS 653u
+/* The same for REYAX framing: 30 bytes go on air as 45, 120 as 165. */
+#define AIR_REYAX_30_MS 325u
+#define AIR_REYAX_120_MS 858u
 #define MARGIN_MS 10u
 
 GPIO_TypeDef fake_port;
@@ -103,6 +113,7 @@ static int read_not_zero;
 static int wrong_mode;
 static int order_errors;
 static char last_line[240];
+static char ready_line[240];
 static int ready_lines;
 static int error_lines;
 
@@ -146,6 +157,7 @@ void console_line(const char *text)
 {
     snprintf(last_line, sizeof last_line, "%s", text);
     if (strstr(text, "\"state\":\"ready\"")) {
+        snprintf(ready_line, sizeof ready_line, "%s", text);
         ready_lines++;
     }
     if (strstr(text, "\"state\":\"error\"")) {
@@ -484,10 +496,11 @@ static void test_bring_up_bytes(void)
     SENT(0x01, 0x0F, 0x3F);
     SENT(0x02, 0x0E, 0x02);
     SENT(0x02, 0x0F, 0x09, 0x04, 0x01, 0x00);
-    SENT(0x02, 0x10, 0x00, 0x0C, 0x00, LMESH_MAX_FRAME, 0x01, 0x00);
+    SENT(0x02, 0x10, 0x00, 0x0C, 0x00, RX_MAX, 0x01, 0x00);
     SENT(0x02, 0x13, 0x02);
     SENT(0x02, 0x27, 0x01);
     SENT(0x02, 0x2B, 0x12);
+    CHECK(strstr(ready_line, TEST_REYAX ? "\"framing\":\"reyax\"" : "\"framing\":\"raw\"") != NULL);
     SENT(0x02, 0x0D, 0x04, 0x35, 0x0A, 0x00, 0x00, 0x00, 0x00);
     SENT(0x02, 0x09, 0xFF, 0xFF, 0xFF);
 #if TEST_HF
@@ -603,6 +616,21 @@ static void test_bad_chip(void)
     CHECK(ready_lines == 1);
 }
 
+/* True if the chip's transmit buffer holds this frame in the driver's framing. */
+static bool tx_carries(const uint8_t *frame, size_t len)
+{
+#if TEST_REYAX
+    uint8_t back[LMESH_MAX_FRAME];
+    size_t text = chip.tx_len - 5u;
+    return chip.tx_len > 5u && chip.tx_buf[0] == 0 && chip.tx_buf[1] == 0 && chip.tx_buf[2] == 7 && chip.tx_buf[3] == 0 &&
+           chip.tx_buf[4] == text && base64url_decode((const char *)&chip.tx_buf[5], text, back, sizeof back) == len &&
+           memcmp(back, frame, len) == 0;
+#else
+    return chip.tx_len == len && memcmp(chip.tx_buf, frame, len) == 0;
+#endif
+}
+
+#if !TEST_REYAX
 static void test_send_raw_frame(void)
 {
     bring_up();
@@ -628,7 +656,7 @@ static void test_send_raw_frame(void)
     CHECK(tx_ok_calls == 1);
     CHECK(tx_fail_calls == 0);
     CHECK(chip.mode == MODE_RX);
-    SENT(0x02, 0x10, 0x00, 0x0C, 0x00, LMESH_MAX_FRAME, 0x01, 0x00);
+    SENT(0x02, 0x10, 0x00, 0x0C, 0x00, RX_MAX, 0x01, 0x00);
     SENT(0x02, 0x09, 0xFF, 0xFF, 0xFF);
 
     CHECK(radio_send(frame, sizeof frame) == 0);
@@ -640,6 +668,7 @@ static void test_send_raw_frame(void)
     CHECK(radio_send(frame, 0) == -1);
     CHECK(radio_send(frame, LMESH_MAX_FRAME + 1u) == -1);
 }
+#endif
 
 static void test_tx_never_finishes(void)
 {
@@ -717,11 +746,121 @@ static void test_receive(void)
     CHECK(read_not_zero == 0);
 }
 
+#if !TEST_REYAX
 static void test_airtime(void)
 {
     CHECK(radio_airtime_ms(30) == AIR_30_MS + MARGIN_MS);
     CHECK(radio_airtime_ms(120) == AIR_120_MS + MARGIN_MS);
 }
+#endif
+
+#if TEST_REYAX
+static void test_airtime_reyax(void)
+{
+    CHECK(radio_airtime_ms(30) == AIR_REYAX_30_MS + MARGIN_MS);
+    CHECK(radio_airtime_ms(120) == AIR_REYAX_120_MS + MARGIN_MS);
+}
+
+static void test_send_reyax(void)
+{
+    bring_up();
+    uint8_t frame[LMESH_MAX_FRAME];
+    for (size_t i = 0; i < sizeof frame; i++) {
+        frame[i] = (uint8_t)(i * 7u + 0x80u);
+    }
+
+    clear_log();
+    CHECK(radio_send(frame, 30) == 0);
+    SENT(0x02, 0x10, 0x00, 0x0C, 0x00, 45, 0x01, 0x00);
+    CHECK(chip.tx_len == 45);
+    CHECK(chip.tx_buf[4] == 40);
+    CHECK(tx_carries(frame, 30));
+    CHECK(order_errors == 0);
+    poll_for(60);
+    CHECK(tx_ok_calls == 1);
+
+    for (size_t len = 1; len <= LMESH_MAX_FRAME; len++) {
+        CHECK(radio_send(frame, len) == 0);
+        CHECK(chip.tx_len == 5u + (len * 4u + 2u) / 3u);
+        CHECK(tx_carries(frame, len));
+        for (size_t i = 5; i < chip.tx_len; i++) {
+            uint8_t c = chip.tx_buf[i];
+            CHECK((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_');
+        }
+        poll_for(60);
+    }
+    CHECK(tx_ok_calls == 1 + LMESH_MAX_FRAME);
+    CHECK(chip.tx_len == RX_MAX);
+    CHECK(order_errors == 0);
+    CHECK(radio_send(frame, LMESH_MAX_FRAME + 1u) == -1);
+}
+
+/* What an RYLR498 puts on air for AT+SEND=0,<len>,<base64url frame>, written into the chip's ring buffer. */
+static uint8_t load_reyax(uint8_t start, const uint8_t *frame, size_t len, uint8_t src)
+{
+    uint8_t air[RX_MAX];
+    size_t text = base64url_encode(frame, len, (char *)&air[5]);
+    air[0] = 0;
+    air[1] = 0;
+    air[2] = src;
+    air[3] = 0;
+    air[4] = (uint8_t)text;
+    for (size_t i = 0; i < 5u + text; i++) {
+        chip.rx_buf[(uint8_t)(start + i)] = air[i];
+    }
+    chip.rx_start = start;
+    chip.rx_len = (uint8_t)(5u + text);
+    chip.rssi = 164;
+    chip.snr = 0x18;
+    return chip.rx_len;
+}
+
+static void test_receive_reyax(void)
+{
+    bring_up();
+    uint8_t frame[LMESH_MAX_FRAME];
+    for (size_t i = 0; i < sizeof frame; i++) {
+        frame[i] = (uint8_t)(i * 13u + 1u);
+    }
+
+    load_reyax(0, frame, 40, 0);
+    chip.irq |= IRQ_RX_DONE;
+    poll_for(3);
+    CHECK(rx_calls == 1);
+    CHECK(got_len == 40 && memcmp(got_frame, frame, 40) == 0);
+    CHECK(got_rssi == -82);
+
+    CHECK(load_reyax(200, frame, LMESH_MAX_FRAME, 3) == RX_MAX);
+    chip.irq |= IRQ_RX_DONE;
+    poll_for(3);
+    CHECK(rx_calls == 2);
+    CHECK(got_len == LMESH_MAX_FRAME && memcmp(got_frame, frame, LMESH_MAX_FRAME) == 0);
+
+    load_reyax(0, frame, LMESH_MAX_FRAME, 0);
+    chip.rx_buf[4] = 159;
+    chip.irq |= IRQ_RX_DONE;
+    poll_for(3);
+    CHECK(rx_calls == 2);
+
+    load_reyax(0, frame, LMESH_MAX_FRAME, 0);
+    chip.rx_buf[50] = '!';
+    chip.irq |= IRQ_RX_DONE;
+    poll_for(3);
+    CHECK(rx_calls == 2);
+
+    load_rx(0, 40, 164, 0x18);
+    chip.irq |= IRQ_RX_DONE;
+    poll_for(3);
+    CHECK(rx_calls == 3);
+    CHECK(frame_ok(40));
+
+    load_rx(0, RX_MAX + 1u, 164, 0x18);
+    chip.irq |= IRQ_RX_DONE;
+    poll_for(3);
+    CHECK(rx_calls == 3);
+    CHECK(read_not_zero == 0);
+}
+#endif
 
 static void test_cad_clear_then_send(void)
 {
@@ -932,8 +1071,7 @@ static void test_link_defers_like_the_harness(void)
         CHECK(count_op(0x0218, 0) == 2);
         CHECK(find_op(0x0218, 0) < find_op(0x020A, 0));
         CHECK(node.link.tx_active);
-        CHECK(chip.tx_len == node.link.queue[0].frame.len);
-        CHECK(memcmp(chip.tx_buf, node.link.queue[0].frame.buf, chip.tx_len) == 0);
+        CHECK(tx_carries(node.link.queue[0].frame.buf, node.link.queue[0].frame.len));
 
         poll_for(60);
         CHECK(!node.link.tx_active);
@@ -1026,10 +1164,19 @@ int main(void)
 {
     test_bring_up_bytes();
     test_irq_mask();
+#if TEST_REYAX
+    test_airtime_reyax();
+#else
     test_airtime();
+#endif
     test_busy_respected();
     test_bad_chip();
+#if TEST_REYAX
+    test_send_reyax();
+    test_receive_reyax();
+#else
     test_send_raw_frame();
+#endif
     test_tx_never_finishes();
     test_receive();
     test_cad_clear_then_send();

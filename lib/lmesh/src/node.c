@@ -14,7 +14,8 @@
 #include "store.h"
 
 _Static_assert(LMESH_MAX_CONTENT > 0, "frame too small for a message");
-_Static_assert(LMESH_STATUS_PERIOD_MS + LMESH_STATUS_JITTER_MS <= 600000, "status period must stay within the identification interval");
+_Static_assert(LMESH_STATUS_PERIOD_MS + LMESH_STATUS_JITTER_MS + 4 * LMESH_STATUS_RETRY_MS <= 600000,
+               "status period plus four retries must stay within the identification interval");
 _Static_assert(LMESH_MAX_NODES <= 254, "node ids are one byte");
 _Static_assert(LMESH_TXQ_SIZE <= 127, "transmit queue index is int8_t");
 _Static_assert(LMESH_STORE_SIZE <= 127, "store index is int8_t");

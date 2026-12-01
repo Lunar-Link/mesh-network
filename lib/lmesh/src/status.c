@@ -47,8 +47,8 @@ void lmesh_status_tick(lmesh_node *node)
 
     update_counters(node);
     if (lmesh_time_reached(node->now_ms, s->next_ms)) {
-        (void)lmesh_status_send(node);
-        s->next_ms = node->now_ms + next_period(node);
+        lmesh_err err = lmesh_status_send(node);
+        s->next_ms = node->now_ms + (err == LMESH_OK ? next_period(node) : (uint32_t)LMESH_STATUS_RETRY_MS);
     }
     lmesh_wake_at(node, s->next_ms);
 }
