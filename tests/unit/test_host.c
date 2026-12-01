@@ -111,10 +111,10 @@ static bool tail_untouched(const char *buf, size_t from, size_t size)
 static void test_basic_commands(void)
 {
     fresh();
-    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0}\n");
-    EXPECT_CMD("id\r\n", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0}\n");
-    EXPECT_CMD("id\n", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0}\n");
-    EXPECT_CMD("  id  ", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0}\n");
+    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0,\"version\":\"" LMESH_VERSION "\"}\n");
+    EXPECT_CMD("id\r\n", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0,\"version\":\"" LMESH_VERSION "\"}\n");
+    EXPECT_CMD("id\n", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0,\"version\":\"" LMESH_VERSION "\"}\n");
+    EXPECT_CMD("  id  ", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"KD2ABC\",\"phi_down\":8.00,\"phi_pause_ms\":0,\"version\":\"" LMESH_VERSION "\"}\n");
     EXPECT_CMD("id x", FAILS("unexpected_argument"));
     EXPECT_CMD("", FAILS("empty"));
     EXPECT_CMD("\r\n", FAILS("empty"));
@@ -125,12 +125,12 @@ static void test_basic_commands(void)
     EXPECT_CMD("\tid", FAILS("unknown_command"));
 
     node.ident.station_id_len = 0;
-    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"\",\"phi_down\":8.00,\"phi_pause_ms\":0}\n");
+    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"\",\"phi_down\":8.00,\"phi_pause_ms\":0,\"version\":\"" LMESH_VERSION "\"}\n");
     memcpy(node.ident.station_id, "a\"b\\c\x01\xe9\x7f", 8);
     node.ident.station_id_len = 8;
-    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"a\\\"b\\\\c\\u0001\\u00e9\x7f\",\"phi_down\":8.00,\"phi_pause_ms\":0}\n");
+    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"a\\\"b\\\\c\\u0001\\u00e9\x7f\",\"phi_down\":8.00,\"phi_pause_ms\":0,\"version\":\"" LMESH_VERSION "\"}\n");
     node.ident.station_id_len = 200;
-    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"a\\\"b\\\\c\\u0001\\u00e9\x7f\",\"phi_down\":8.00,\"phi_pause_ms\":0}\n");
+    EXPECT_CMD("id", "{\"ok\":true,\"id\":7,\"net\":1,\"station\":\"a\\\"b\\\\c\\u0001\\u00e9\x7f\",\"phi_down\":8.00,\"phi_pause_ms\":0,\"version\":\"" LMESH_VERSION "\"}\n");
 
     CHECK(lmesh_host_command(NULL, "id", out, sizeof out) == strlen(FAILS("invalid_argument")));
     CHECK(strcmp(out, FAILS("invalid_argument")) == 0);
@@ -142,6 +142,29 @@ static void test_basic_commands(void)
     EXPECT_CMD("ping", "{\"ok\":true}\n");
     EXPECT_CMD("ping", FAILS("too_soon"));
     EXPECT_CMD("ping now", FAILS("unexpected_argument"));
+}
+
+static void test_ignore(void)
+{
+    fresh();
+    EXPECT_CMD("ignore", "{\"ok\":true,\"ignored\":[]}\n");
+    EXPECT_CMD("ignore 3", "{\"ok\":true,\"ignored\":[3]}\n");
+    EXPECT_CMD("ignore 254", "{\"ok\":true,\"ignored\":[3,254]}\n");
+    EXPECT_CMD("ignore 3", "{\"ok\":true,\"ignored\":[3,254]}\n");
+    EXPECT_CMD("ignore", "{\"ok\":true,\"ignored\":[3,254]}\n");
+    EXPECT_CMD("ignore 7", FAILS("bad_id"));
+    EXPECT_CMD("ignore 0", FAILS("bad_id"));
+    EXPECT_CMD("ignore 255", FAILS("bad_id"));
+    EXPECT_CMD("ignore x", FAILS("bad_id"));
+    EXPECT_CMD("ignore all", FAILS("bad_id"));
+    EXPECT_CMD("ignore 3 4", FAILS("unexpected_argument"));
+    CHECK(lmesh_ignored(&node, 3) && lmesh_ignored(&node, 254) && !lmesh_ignored(&node, 4));
+    EXPECT_CMD("unignore", FAILS("missing_argument"));
+    EXPECT_CMD("unignore 254", "{\"ok\":true,\"ignored\":[3]}\n");
+    EXPECT_CMD("unignore 9", "{\"ok\":true,\"ignored\":[3]}\n");
+    EXPECT_CMD("ignore 9", "{\"ok\":true,\"ignored\":[3,9]}\n");
+    EXPECT_CMD("unignore all", "{\"ok\":true,\"ignored\":[]}\n");
+    CHECK(!lmesh_ignored(&node, 3));
 }
 
 static void test_send(void)
@@ -375,15 +398,16 @@ static void test_dumps(void)
                        "{\"end\":\"msgs\"}\n");
 
     EXPECT_CMD("stats", "{\"tx_frames\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],\"rx_frames\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"
-                        "\"rx_bad_tag\":0,\"rx_foreign\":0,\"rx_malformed\":0,\"ack_timeouts\":0,\"link_failures\":0,"
+                        "\"rx_bad_tag\":0,\"rx_foreign\":0,\"rx_malformed\":0,\"rx_ignored\":0,\"ack_timeouts\":0,\"link_failures\":0,"
                         "\"dup_hop\":0,\"dup_relay\":0,\"dup_dest\":0,\"dedup_outside\":0,\"evicted\":0,\"expired\":0,\"delivered\":0,"
-                        "\"hop_limit_drops\":0,\"record_crc_errors\":0,\"airtime_ms\":0}\n{\"end\":\"stats\"}\n");
+                        "\"hop_limit_drops\":0,\"record_crc_errors\":0,\"airtime_ms\":0,\"tx_pings\":0,\"rx_pings\":0}\n{\"end\":\"stats\"}\n");
     node.stats.tx_frames[0] = 5;
     node.stats.tx_frames[15] = 1;
     node.stats.rx_frames[2] = 4294967295u;
     node.stats.rx_bad_tag = 1;
     node.stats.rx_foreign = 2;
     node.stats.rx_malformed = 3;
+    node.stats.rx_ignored = 15;
     node.stats.ack_timeouts = 4;
     node.stats.link_failures = 5;
     node.stats.dup_hop = 6;
@@ -396,10 +420,12 @@ static void test_dumps(void)
     node.stats.hop_limit_drops = 12;
     node.stats.record_crc_errors = 13;
     node.stats.airtime_ms = 123456;
+    node.stats.tx_pings = 16;
+    node.stats.rx_pings = 17;
     EXPECT_CMD("stats", "{\"tx_frames\":[5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],\"rx_frames\":[0,0,4294967295,0,0,0,0,0,0,0,0,0,0,0,0,0],"
-                        "\"rx_bad_tag\":1,\"rx_foreign\":2,\"rx_malformed\":3,\"ack_timeouts\":4,\"link_failures\":5,"
+                        "\"rx_bad_tag\":1,\"rx_foreign\":2,\"rx_malformed\":3,\"rx_ignored\":15,\"ack_timeouts\":4,\"link_failures\":5,"
                         "\"dup_hop\":6,\"dup_relay\":7,\"dup_dest\":8,\"dedup_outside\":14,\"evicted\":9,\"expired\":10,\"delivered\":11,"
-                        "\"hop_limit_drops\":12,\"record_crc_errors\":13,\"airtime_ms\":123456}\n{\"end\":\"stats\"}\n");
+                        "\"hop_limit_drops\":12,\"record_crc_errors\":13,\"airtime_ms\":123456,\"tx_pings\":16,\"rx_pings\":17}\n{\"end\":\"stats\"}\n");
 }
 
 static void expect_small(const char *line, size_t cap, const char *want, int lineno)
@@ -488,9 +514,12 @@ static void test_events(void)
     lmesh_event ev;
 
     ev = (lmesh_event){.type = LMESH_EV_BOOT, .t_ms = 1000};
-    EXPECT_EV(&ev, "{\"ev\":\"boot\",\"t\":1000}\n");
+    EXPECT_EV(&ev, "{\"ev\":\"boot\",\"t\":1000,\"version\":\"" LMESH_VERSION "\"}\n");
     ev.t_ms = 4294967295u;
-    EXPECT_EV(&ev, "{\"ev\":\"boot\",\"t\":4294967295}\n");
+    EXPECT_EV(&ev, "{\"ev\":\"boot\",\"t\":4294967295,\"version\":\"" LMESH_VERSION "\"}\n");
+
+    ev = (lmesh_event){.type = LMESH_EV_PING_HEARD, .t_ms = 1500, .u.neighbor = {.id = 3, .rssi = -88, .snr = -4}};
+    EXPECT_EV(&ev, "{\"ev\":\"ping\",\"t\":1500,\"from\":3,\"rssi\":-88,\"snr\":-4}\n");
 
     ev = (lmesh_event){.type = LMESH_EV_NEIGHBOR_UP, .t_ms = 2000, .u.neighbor = {.id = 2, .etx8 = 8}};
     EXPECT_EV(&ev, "{\"ev\":\"neighbor\",\"t\":2000,\"id\":2,\"state\":\"up\",\"etx\":1.00}\n");
@@ -716,6 +745,7 @@ static void test_event_truncation(void)
 int main(void)
 {
     test_basic_commands();
+    test_ignore();
     test_send();
     test_cmd_tel();
     test_cancel();

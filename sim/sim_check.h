@@ -9,7 +9,7 @@
 #include "sim_topo.h"
 
 #define SIM_MSG_LOG 512
-#define SIM_EVENT_TYPES (LMESH_EV_STORE + 1)
+#define SIM_EVENT_TYPES LMESH_EV_COUNT
 #define SIM_FT_HELLO 0
 #define SIM_FT_DATA 1
 #define SIM_FT_HOP_ACK 2

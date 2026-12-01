@@ -832,6 +832,99 @@ static void scen_s7(sim_run *r)
     final_routes(r, "after traffic");
 }
 
+/* Ignore list (issue 24): in a triangle where every pair hears every other, node 1 ignores node 3 and node 3 is left
+ * alone. Both directions must stop using the direct link and go through 2, and messages must still be delivered. */
+#define IGNORE_SETTLE_MS 120000u
+
+static bool ignore_routes_via_2(sim_run *r)
+{
+    lmesh_route_info a, b;
+    return sim_route_get(&r->net, 0, 2, &a) && a.next_hop == 2u && sim_route_get(&r->net, 2, 0, &b) && b.next_hop == 2u;
+}
+
+static void ignore_send(sim_run *r, traffic *tr, int from, lmesh_node_id dest, const char *text)
+{
+    sim_track *tk = submit(r, from, dest, LMESH_MSG_TEXT, LMESH_PRIO_NORMAL, LONG_LIFETIME_S, text);
+    if (!tk) {
+        return;
+    }
+    uint32_t t0 = r->net.now_ms;
+    while (r->net.now_ms - t0 < S7_RUN_MS && !tk->terminal) {
+        traffic_step(r, tr, TRAFFIC_STEP_MS);
+    }
+    require_once(r, tk);
+    if (tk->rx_hops != 2) {
+        metrics_fail(&r->m, "%u -> %u delivered with hop count %u, expected 2 (through node 2)", tk->ref.origin, dest,
+                     tk->rx_hops);
+    }
+}
+
+static void scen_ignore(sim_run *r)
+{
+    traffic tr;
+    sim_topo t;
+    topo_clear(&t, 3);
+    topo_edge(&t, 0, 1);
+    topo_edge(&t, 1, 2);
+    topo_edge(&t, 0, 2);
+    if (!msg_setup(r, &tr, &t, 0, false)) {
+        return;
+    }
+    if (!usable_pair(&r->net, 0, 2)) {
+        metrics_fail(&r->m, "1 and 3 not direct neighbors before the ignore");
+        return;
+    }
+
+    lmesh_node *n1 = &r->net.nodes[0].mesh;
+    if (lmesh_ignore(n1, 1, true) != LMESH_ERR_ARG || lmesh_ignore(n1, LMESH_ID_ALL, true) != LMESH_ERR_ARG) {
+        metrics_fail(&r->m, "ignoring self or broadcast was accepted");
+    }
+    lmesh_ignore(n1, 3, true);
+    lmesh_neighbor_info nb;
+    if (neighbor_get(&r->net, 0, 2, &nb) && nb.up) {
+        metrics_fail(&r->m, "3 still up at 1 right after the ignore");
+    }
+
+    uint32_t t0 = r->net.now_ms;
+    while (!ignore_routes_via_2(r) && r->net.now_ms - t0 < IGNORE_SETTLE_MS) {
+        traffic_step(r, &tr, SAMPLE_MS);
+    }
+    if (!ignore_routes_via_2(r)) {
+        metrics_fail(&r->m, "routes between 1 and 3 did not move to node 2 within %lu ms", (unsigned long)IGNORE_SETTLE_MS);
+        return;
+    }
+    if (r->verbose) {
+        printf("ignore: routes via 2 after %lu ms\n", (unsigned long)(r->net.now_ms - t0));
+    }
+    traffic_step(r, &tr, IGNORE_SETTLE_MS);
+    if (usable_pair(&r->net, 0, 2)) {
+        metrics_fail(&r->m, "1-3 link still bidirectional with 1 ignoring 3");
+    }
+    if (neighbor_get(&r->net, 2, 0, &nb) && nb.bidirectional) {
+        metrics_fail(&r->m, "3 sees 1 as bidirectional although 1 never hears it");
+    }
+    if (!ignore_routes_via_2(r)) {
+        metrics_fail(&r->m, "routes between 1 and 3 went back to the direct link");
+    }
+    lmesh_stats st;
+    lmesh_get_stats(n1, &st);
+    if (st.rx_ignored == 0) {
+        metrics_fail(&r->m, "1 counted no ignored frames");
+    }
+
+    ignore_send(r, &tr, 0, 3, "ignore 1->3");
+    ignore_send(r, &tr, 2, 1, "ignore 3->1");
+
+    lmesh_ignore(n1, 3, false);
+    t0 = r->net.now_ms;
+    while (!usable_pair(&r->net, 0, 2) && r->net.now_ms - t0 < IGNORE_SETTLE_MS) {
+        traffic_step(r, &tr, SAMPLE_MS);
+    }
+    if (!usable_pair(&r->net, 0, 2)) {
+        metrics_fail(&r->m, "1-3 link did not come back after unignore");
+    }
+}
+
 typedef struct cmd_cut {
     uint16_t id;
     bool seen;
@@ -1774,7 +1867,7 @@ static const sim_scenario scenarios[] = {
     {"smoke", scen_smoke}, {"S1", scen_s1},   {"S2", scen_s2},   {"S3", scen_s3},   {"S4", scen_s4},
     {"S5", scen_s5},       {"S6", scen_s6},   {"S7", scen_s7},   {"S8", scen_s8},   {"S9", scen_s9},
     {"S10", scen_s10},     {"S11", scen_s11}, {"S12", scen_s12}, {"S13", scen_s13}, {"S14", scen_s14},
-    {"S12L", scen_s12_line}, {"S15", scen_s15}, {"terrain", scen_terrain},
+    {"S12L", scen_s12_line}, {"S15", scen_s15}, {"ignore", scen_ignore}, {"terrain", scen_terrain},
 };
 
 const sim_scenario *sim_find_scenario(const char *name)

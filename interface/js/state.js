@@ -2,6 +2,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 
+// Interface release (README "Versioning"). It works with any firmware of the same major version.
+const UI_VERSION = "1.1.0";
+
 let transport = null;
 let speed = 1;      // simulated ms per real ms right now (0 while paused)
 let simStatus = null;  // the bridge's clock and control settings
@@ -11,7 +14,7 @@ let st;
 function fresh() {
   return {
     ident: null, radio: null, links: [], routes: [], nodes: [], msgs: [], stats: null,
-    sent: new Map(), inbox: [], storeDepth: null, clock: null, sim: null, down: false, ping: null,
+    sent: new Map(), inbox: [], storeDepth: null, clock: null, sim: null, down: false, ping: null, ignored: null,
   };
 }
 st = fresh();
@@ -19,7 +22,7 @@ let simIds = new Set();  // every simulator node seen this connection, so killed
 
 /* Live state the attached node reports; cleared when the simulator kills it. */
 function clearLive() {
-  Object.assign(st, { links: [], routes: [], nodes: [], msgs: [], stats: null, storeDepth: null });
+  Object.assign(st, { links: [], routes: [], nodes: [], msgs: [], stats: null, storeDepth: null, ignored: null });
 }
 
 /* Take in a simulator @topo reply and track whether the attached node is alive. */

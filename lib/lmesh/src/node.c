@@ -80,6 +80,10 @@ void lmesh_radio_rx(lmesh_node *node, const uint8_t *frame, size_t len, int16_t 
     if (lmesh_frame_decode(node, frame, len, &hdr, &payload) != LMESH_OK) {
         return;
     }
+    if (lmesh_ignored(node, hdr.tx)) {
+        node->stats.rx_ignored++;
+        return;
+    }
     node->stats.rx_frames[hdr.type & 0x0Fu]++;
 
     switch (hdr.type) {
@@ -144,6 +148,30 @@ lmesh_err lmesh_send(lmesh_node *node, lmesh_node_id dest, lmesh_msg_type type, 
 lmesh_err lmesh_cancel(lmesh_node *node, lmesh_msg_ref ref)
 {
     return lmesh_message_cancel(node, ref);
+}
+
+/* Ignore list (test aid, held in RAM only, so a reboot clears it): every frame whose transmitter is an ignored id is dropped
+ * on receipt, so no HELLO, DATA, acknowledgment or flood is heard directly from it. Our HELLOs then stop listing it,
+ * so the other node sees the link as one-way and stops using it too. The id stays a valid destination and is still
+ * learned through relays, so traffic between the two must take at least one hop. */
+lmesh_err lmesh_ignore(lmesh_node *node, lmesh_node_id id, bool on)
+{
+    if (!node || id == LMESH_ID_NONE || id == LMESH_ID_ALL || id == node->ident.id) {
+        return LMESH_ERR_ARG;
+    }
+    uint8_t bit = (uint8_t)(1u << (id & 7u));
+    if (on) {
+        node->ignore[id >> 3] = (uint8_t)(node->ignore[id >> 3] | bit);
+        lmesh_neighbor_drop(node, id);
+    } else {
+        node->ignore[id >> 3] = (uint8_t)(node->ignore[id >> 3] & ~bit);
+    }
+    return LMESH_OK;
+}
+
+bool lmesh_ignored(const lmesh_node *node, lmesh_node_id id)
+{
+    return ((unsigned)node->ignore[id >> 3] >> (id & 7u)) & 1u;
 }
 
 lmesh_err lmesh_status_now(lmesh_node *node)

@@ -246,6 +246,16 @@ Do these in order, on one board first. Nothing here has run on real hardware yet
 
 Warnings are errors on every target. Override a parameter with, for example, `-DCMAKE_C_FLAGS=-DLMESH_STORE_SIZE=32`.
 
+## Versioning
+
+The node firmware, the library and the browser interface share one release number, currently **1.1.0**, in [semantic versioning](https://semver.org) form MAJOR.MINOR.PATCH:
+
+- **MAJOR** goes up for a change that breaks compatibility with the previous release: a change to the over-the-air frame or message formats, so nodes on the old and new releases cannot work in one network, or to the line protocol of SPEC.md Section 11, so the old interface cannot drive the new firmware or the reverse. Every node and the interface must then be updated together.
+- **MINOR** goes up for a compatible addition, such as a new command, event field or interface panel. Older nodes keep working in the network; they just lack the new feature.
+- **PATCH** goes up for a fix that changes no format or behavior anyone depends on.
+
+The number lives in `lib/lmesh/include/lmesh/lmesh_version.h` (`LMESH_VERSION`), `lib/lmesh/library.json` and `UI_VERSION` in `interface/js/state.js`; change all three together, and tag the release commit `v<version>`. The node reports its version in the `id` reply and the `boot` event. The interface shows it in the header and warns when the major versions differ, or when the firmware predates 1.0.0 and reports none. The version nibble in the frame header (SPEC.md Section 5) is separate: it counts revisions of the frame format only, and a change to it is always a major release.
+
 ## Conventions
 
 C11, no dynamic allocation, no radio names in `lib/lmesh/`, American English, and minimal comments: one line at the top of a file saying what it is, and a line before a large section when its purpose is not evident.
