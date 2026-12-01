@@ -13,6 +13,7 @@ void lmesh_neighbor_hello_timing(lmesh_node *node, lmesh_neighbor *n, bool perio
 uint32_t lmesh_neighbor_silence_limit_ms(const lmesh_neighbor *n);
 uint16_t lmesh_neighbor_phi100(const lmesh_node *node, const lmesh_neighbor *n);
 uint16_t lmesh_phi100(uint32_t elapsed_ms, uint32_t mean_ms, uint32_t sd_ms);
+void lmesh_neighbor_drop(lmesh_node *node, lmesh_node_id id);
 void lmesh_neighbor_link_result(lmesh_node *node, lmesh_node_id id, bool ok);
 void lmesh_neighbor_tick(lmesh_node *node);
 uint8_t lmesh_neighbor_etx8(const lmesh_neighbor *n);

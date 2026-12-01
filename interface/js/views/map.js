@@ -16,8 +16,10 @@ function renderMap() {
   }
   const attached = sim ? st.sim.attached : self;
   const edges = new Map();
+  const ignored = new Set(st.ignored || []);
   const addEdge = (a, b, etx, stale) => {
     if (a === b) return;
+    if (self !== null && ((a === self && ignored.has(b)) || (b === self && ignored.has(a)))) return;  // one-way only
     const key = a < b ? `${a}-${b}` : `${b}-${a}`;
     const old = edges.get(key);
     const worse = !old || etx === "inf" || (old.etx !== "inf" && etx > old.etx);

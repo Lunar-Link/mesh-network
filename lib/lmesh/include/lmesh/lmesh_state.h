@@ -242,6 +242,7 @@ struct lmesh_node {
     lmesh_dedup_state dedup;
     lmesh_status_state status;
     lmesh_stats stats;
+    uint8_t ignore[32]; /* bit per node id: frames whose transmitter is set are dropped on receipt (test aid) */
 };
 
 #endif

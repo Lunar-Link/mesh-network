@@ -222,6 +222,15 @@ uint8_t lmesh_etx8_compute(uint8_t rx_quality, uint8_t tx_quality, bool tx_repor
     return (uint8_t)etx8;
 }
 
+/* Declares a neighbor down at once, for a newly ignored id, instead of waiting for phi to time it out. */
+void lmesh_neighbor_drop(lmesh_node *node, lmesh_node_id id)
+{
+    lmesh_neighbor *n = lmesh_neighbor_find(node, id);
+    if (n && n->up) {
+        declare_down(node, n);
+    }
+}
+
 lmesh_neighbor *lmesh_neighbor_find(lmesh_node *node, lmesh_node_id id)
 {
     for (size_t i = 0; i < LMESH_MAX_NEIGHBORS; i++) {

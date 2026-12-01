@@ -32,6 +32,7 @@ function renderIdent() {
     parts.push(`<span>Node <b>${st.ident.id}</b></span>`);
     if (st.ident.station) parts.push(`<span>Station <b>${esc(st.ident.station)}</b></span>`);
     parts.push(`<span>${T("Network")} <b>${st.ident.net}</b></span>`);
+    parts.push(`<span>Firmware <b>${st.ident.version ? esc(st.ident.version) : "pre-1.0"}</b></span>`);
   }
   if (st.radio) {
     const r = st.radio;

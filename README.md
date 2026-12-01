@@ -1,5 +1,7 @@
 # mesh-network
 
+[![CI](https://github.com/Lunar-Link/mesh-network/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Lunar-Link/mesh-network/actions/workflows/ci.yml)
+
 Node software for the Resilient Lunar Surface Communications Network capstone: a portable C library that makes a set of identical radio nodes discover each other, route around failures, and carry messages through outages until they can be delivered and confirmed. It is written to the brief's requirements and is independent of the radio and the microcontroller.
 
 **Status (27 October 2026):** every layer is implemented and unit-tested on the host, and all fourteen simulator scenarios of PLAN.md Section 5 pass, with the routing and messaging sweeps at 200 of 200 seeds. The board firmware now has the platform port with flash storage, the line protocol on the USB serial port, and a driver for the REYAX RYLR999 radio; it builds but has not yet run on a board. A driver for the Waveshare Core1121-LF (Semtech LR1121) at 433 MHz was added on 31 October and tested against a fake chip; no module has run it yet. This is a starting point to be improved.
@@ -243,6 +245,16 @@ Do these in order, on one board first. Nothing here has run on real hardware yet
 4. Measure time from the start of CAD to the first transmitted symbol. Compare with the 26 ms estimate. It is how long two nodes can both see a clear channel.
 
 Warnings are errors on every target. Override a parameter with, for example, `-DCMAKE_C_FLAGS=-DLMESH_STORE_SIZE=32`.
+
+## Versioning
+
+The node firmware, the library and the browser interface share one release number, currently **1.1.0**, in [semantic versioning](https://semver.org) form MAJOR.MINOR.PATCH:
+
+- **MAJOR** goes up for a change that breaks compatibility with the previous release: a change to the over-the-air frame or message formats, so nodes on the old and new releases cannot work in one network, or to the line protocol of SPEC.md Section 11, so the old interface cannot drive the new firmware or the reverse. Every node and the interface must then be updated together.
+- **MINOR** goes up for a compatible addition, such as a new command, event field or interface panel. Older nodes keep working in the network; they just lack the new feature.
+- **PATCH** goes up for a fix that changes no format or behavior anyone depends on.
+
+The number lives in `lib/lmesh/include/lmesh/lmesh_version.h` (`LMESH_VERSION`), `lib/lmesh/library.json` and `UI_VERSION` in `interface/js/state.js`; change all three together, and tag the release commit `v<version>`. The node reports its version in the `id` reply and the `boot` event. The interface shows it in the header and warns when the major versions differ, or when the firmware predates 1.0.0 and reports none. The version nibble in the frame header (SPEC.md Section 5) is separate: it counts revisions of the frame format only, and a change to it is always a major release.
 
 ## Conventions
 
