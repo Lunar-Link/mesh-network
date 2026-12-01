@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "msglog.h"
 #include "serial.h"
 
 #define LINE_MAX 256
@@ -38,6 +39,11 @@ void console_init(void)
 
 static void run_line(lmesh_node *node)
 {
+#if SD_CARD
+    if (msglog_command(line)) {
+        return;
+    }
+#endif
     size_t room = serial_tx_free(&port);
     room = room > EVENT_RESERVE ? room - EVENT_RESERVE : 0;
     if (room > sizeof reply) {
@@ -45,6 +51,9 @@ static void run_line(lmesh_node *node)
     }
     size_t n = lmesh_host_command(node, line, reply, room);
     serial_write(&port, reply, n);
+#if SD_CARD
+    msglog_sent(line, reply, n);
+#endif
 }
 
 /* A complete line is held, and input left in the receive ring, until the transmit ring has room for a reply, so
@@ -91,6 +100,9 @@ void console_event(void *ctx, const lmesh_event *ev)
     (void)ctx;
     size_t n = lmesh_host_format_event(ev, text, sizeof text);
     serial_write(&port, text, n);
+#if SD_CARD
+    msglog_event(ev, text, n);
+#endif
 }
 
 void console_line(const char *text)

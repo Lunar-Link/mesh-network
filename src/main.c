@@ -1,6 +1,7 @@
 /* Board application: brings up the board, the console and the radio, then runs the mesh from the main loop. */
 #include "board.h"
 #include "console.h"
+#include "msglog.h"
 #include "port.h"
 #include "radio.h"
 #include "storage.h"
@@ -17,6 +18,9 @@ int main(void)
     board_init();
     console_init();
     storage_init();
+#if SD_CARD
+    msglog_init();
+#endif
     radio_init();
     port_init(&port);
     port_identity(&ident);
@@ -32,6 +36,9 @@ int main(void)
     for (;;) {
         bool work = console_poll(&node);
         work = radio_poll(&node) || work;
+#if SD_CARD
+        work = msglog_poll() || work;
+#endif
         if (work || (int32_t)(HAL_GetTick() - wake) >= 0) {
             lmesh_tick(&node);
             wake = HAL_GetTick() + lmesh_next_wake_ms(&node);

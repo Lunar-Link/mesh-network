@@ -145,7 +145,8 @@ void HAL_SPI_MspInit(SPI_HandleTypeDef *h)
     } else if (h->Instance == AUX_SPI) {
         __HAL_RCC_SPI2_CLK_ENABLE();
         alternate(AUX_SCK_PORT, AUX_SCK_PIN, GPIO_AF5_SPI2, GPIO_MODE_AF_PP, GPIO_NOPULL);
-        alternate(AUX_MISO_PORT, AUX_MISO_PIN, GPIO_AF5_SPI2, MCU_AF_INPUT, GPIO_NOPULL);
+        /* Pulled up: an SD card in SPI mode needs it, and an idle bus then reads 0xFF */
+        alternate(AUX_MISO_PORT, AUX_MISO_PIN, GPIO_AF5_SPI2, MCU_AF_INPUT, GPIO_PULLUP);
         alternate(AUX_MOSI_PORT, AUX_MOSI_PIN, GPIO_AF5_SPI2, GPIO_MODE_AF_PP, GPIO_NOPULL);
     }
 }

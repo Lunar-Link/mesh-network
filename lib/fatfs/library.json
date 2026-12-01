@@ -1,0 +1,9 @@
+{
+  "name": "fatfs",
+  "version": "0.12.3",
+  "description": "ChaN's FatFs R0.12c, as shipped in STM32Cube L4, for the SD card message log (src/msglog.c)",
+  "license": "BSD-1-Clause",
+  "build": {
+    "flags": ["-w"]
+  }
+}
