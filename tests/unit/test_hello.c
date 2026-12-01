@@ -22,7 +22,7 @@ static int checks;
 static uint32_t clock_ms;
 static uint32_t rnd_value = 4;
 static int n_events;
-static int ev_count[LMESH_EV_STORE + 1];
+static int ev_count[LMESH_EV_COUNT];
 
 static uint32_t now_ms(void *ctx)
 {
@@ -54,7 +54,7 @@ static void on_event(void *ctx, const lmesh_event *ev)
 {
     (void)ctx;
     n_events++;
-    if (ev->type <= LMESH_EV_STORE) {
+    if (ev->type < LMESH_EV_COUNT) {
         ev_count[ev->type]++;
     }
 }
@@ -481,6 +481,7 @@ static void test_flags_and_ping(void)
     CHECK(queued_hello_flags(&node_a) == LMESH_HELLO_PING);
     CHECK(node_a.nbr.hello_seq == (uint8_t)(seq + 1u) && node_a.hello.next_ms == next);
     CHECK(node_a.hello.last_ping_ms == 5000);
+    CHECK(node_a.stats.tx_pings == 1);
     node_a.now_ms = 5000 + LMESH_TRIGGER_MIN_GAP_MS - 1;
     CHECK(lmesh_hello_ping(&node_a) == LMESH_ERR_STATE);
     CHECK(queued_hello_flags(&node_a) == -1);
@@ -498,13 +499,17 @@ static void test_flags_and_ping(void)
     CHECK(n && n->up && n->periodic_valid && n->last_periodic_ms == 6000 && n->phi_count == 0);
     node_b.hello.trigger_pending = false;
 
+    int pings_before = ev_count[LMESH_EV_PING_HEARD];
+    CHECK(pings_before == 0 && node_b.stats.rx_pings == 0);
     node_b.now_ms = 9000;
     deliver(&node_b, 81, buf, hello_pkt(buf, 2, 10, LMESH_HELLO_PING, 82, self_only, 1));
     CHECK(node_b.hello.trigger_pending);
+    CHECK(ev_count[LMESH_EV_PING_HEARD] == pings_before + 1 && node_b.stats.rx_pings == 1);
     CHECK(n->phi_count == 0 && n->last_periodic_ms == 6000 && n->last_hello_ms == 9000);
 
     node_b.now_ms = 16500;
     deliver(&node_b, 81, buf, hello_pkt(buf, 3, 10, LMESH_HELLO_PERIODIC | LMESH_HELLO_TRIGGERED, 82, self_only, 1));
+    CHECK(ev_count[LMESH_EV_PING_HEARD] == pings_before + 1);
     CHECK(n->phi_count == 1 && n->phi_interval_ms[0] == 10500u && n->phi_mean_ms == 10500u);
 }
 

@@ -95,7 +95,9 @@ typedef enum lmesh_event_type {
     LMESH_EV_MSG_STATE,
     LMESH_EV_MSG_RECEIVED,
     LMESH_EV_STATUS_RECEIVED,
-    LMESH_EV_STORE
+    LMESH_EV_STORE,
+    LMESH_EV_PING_HEARD, /* a neighbor pinged this node (u.neighbor: id, rssi, snr) */
+    LMESH_EV_COUNT
 } lmesh_event_type;
 
 typedef struct lmesh_event {
@@ -213,6 +215,8 @@ typedef struct lmesh_stats {
     uint32_t airtime_ms;
     uint32_t dedup_outside;
     uint32_t rx_ignored;
+    uint32_t tx_pings;
+    uint32_t rx_pings;
 } lmesh_stats;
 
 #endif

@@ -62,6 +62,7 @@ function explainLine(raw) {
       case "rx":
         return `Received a ${o.type || "data"} message from node ${o.origin} over ${o.hops} hop${o.hops === 1 ? "" : "s"}: ${o.text ?? o.hex ?? "[no content]"}`;
       case "status": return `Received a status update from node ${o.node}.`;
+      case "ping": return `Pinged by node ${o.from} (signal ${o.rssi ?? "—"} dBm, signal-to-noise ${o.snr ?? "—"} dB); answering with a HELLO.`;
       case "store": return `Message store now has ${o.depth} item${o.depth === 1 ? "" : "s"}.`;
       default: return raw;
     }

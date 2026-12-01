@@ -6,6 +6,7 @@
 #include "lmesh_port.h"
 #include "lmesh_state.h"
 #include "lmesh_types.h"
+#include "lmesh_version.h"
 
 lmesh_err lmesh_init(lmesh_node *node, const lmesh_identity *ident, const lmesh_port *port, const lmesh_callbacks *cb);
 void lmesh_tick(lmesh_node *node);

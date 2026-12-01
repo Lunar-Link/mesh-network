@@ -2,6 +2,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 
+// Interface release (README "Versioning"). It works with any firmware of the same major version.
+const UI_VERSION = "1.1.0";
+
 let transport = null;
 let speed = 1;      // simulated ms per real ms right now (0 while paused)
 let simStatus = null;  // the bridge's clock and control settings

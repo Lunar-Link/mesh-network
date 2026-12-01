@@ -241,6 +241,10 @@ static const char *event_name(lmesh_event_type type)
         return "status";
     case LMESH_EV_STORE:
         return "store";
+    case LMESH_EV_PING_HEARD:
+        return "ping";
+    case LMESH_EV_COUNT:
+        break;
     }
     return "unknown";
 }
@@ -260,6 +264,7 @@ size_t lmesh_host_format_event(const lmesh_event *ev, char *out, size_t out_max)
 
     switch (ev->type) {
     case LMESH_EV_BOOT:
+        jw_ks(&w, "version", LMESH_VERSION);
         break;
     case LMESH_EV_NEIGHBOR_UP:
     case LMESH_EV_NEIGHBOR_DOWN:
@@ -321,6 +326,13 @@ size_t lmesh_host_format_event(const lmesh_event *ev, char *out, size_t out_max)
         jw_ku(&w, "depth", ev->u.store.depth);
         jw_ku(&w, "evicted", ev->u.store.evicted);
         jw_ku(&w, "expired", ev->u.store.expired);
+        break;
+    case LMESH_EV_PING_HEARD:
+        jw_ku(&w, "from", ev->u.neighbor.id);
+        jw_key(&w, "rssi");
+        jw_i32(&w, ev->u.neighbor.rssi);
+        jw_key(&w, "snr");
+        jw_i32(&w, ev->u.neighbor.snr);
         break;
     default:
         jw_ku(&w, "type", (uint32_t)ev->type);
@@ -614,6 +626,7 @@ static void cmd_id(lmesh_node *node, jw *w)
     jw_key(w, "phi_down");
     jw_centi(w, LMESH_PHI_THRESHOLD);
     jw_ku(w, "phi_pause_ms", LMESH_PHI_PAUSE_MS);
+    jw_ks(w, "version", LMESH_VERSION);
     jw_str(w, "}\n");
 }
 
@@ -840,6 +853,8 @@ static void dump_stats(lmesh_node *node, jw *w)
     jw_ku(w, "hop_limit_drops", s.hop_limit_drops);
     jw_ku(w, "record_crc_errors", s.record_crc_errors);
     jw_ku(w, "airtime_ms", s.airtime_ms);
+    jw_ku(w, "tx_pings", s.tx_pings);
+    jw_ku(w, "rx_pings", s.rx_pings);
     jw_str(w, "}\n");
     row_finish(&d, true);
     dump_end(&d);

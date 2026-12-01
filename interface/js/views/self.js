@@ -22,6 +22,7 @@ function renderSelf() {
     ["Dropped", s ? s.evicted + s.expired + s.hop_limit_drops : "—"],
     ["Bad frames", s ? s.rx_bad_tag + s.rx_foreign + s.rx_malformed : "—"],
     ["Ignored frames", s && s.rx_ignored !== undefined ? s.rx_ignored : "—"],
+    ["Pings sent / heard", s && s.rx_pings !== undefined ? `${s.tx_pings} / ${s.rx_pings}` : "—"],
   ];
   $("self").innerHTML = tiles.map(([k, v]) => `<div><span>${T(k)}</span><b>${esc(v)}</b></div>`).join("");
   $("self-more").innerHTML = more.map(([k, v]) => `<div><span>${T(k)}</span><b>${esc(v)}</b></div>`).join("");

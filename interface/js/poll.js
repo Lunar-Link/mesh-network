@@ -22,7 +22,7 @@ async function refresh() {
     if (st.down) { renderAll(); return; }
     if (!st.ident) {
       const id = await command("id", true, { accept: o => Number.isInteger(o.id) });
-      if (id.ok && Number.isInteger(id.id)) { st.ident = id; renderIdent(); }
+      if (id.ok && Number.isInteger(id.id)) { st.ident = id; renderIdent(); checkVersion(id.version); }
     }
     st.links = await dump("links");
     st.routes = await dump("routes");
@@ -54,4 +54,14 @@ setInterval(() => { if (transport) { renderSelf(); renderNodes(); renderLinks();
 function start() {
   renderAll();
   refresh();
+}
+
+/* Firmware before 1.0.0 reports no version; a different major version may not speak this interface's protocol. */
+function checkVersion(fw) {
+  const major = v => Number(String(v).split(".")[0]);
+  if (!fw) {
+    showBanner(`This node's firmware predates versioning (interface ${UI_VERSION}), so newer commands such as ping and ignore will fail. Reflash it with tools/flash.py.`);
+  } else if (major(fw) !== major(UI_VERSION)) {
+    showBanner(`Firmware ${fw} and interface ${UI_VERSION} have different major versions and may not work together. Update whichever is older.`);
+  }
 }
