@@ -172,6 +172,7 @@ lmesh_err lmesh_hello_ping(lmesh_node *node)
     lmesh_err err = send_hello(node, LMESH_HELLO_PING);
     if (err == LMESH_OK) {
         h->last_ping_ms = node->now_ms;
+        node->stats.tx_pings++;
     }
     return err;
 }
@@ -250,6 +251,12 @@ void lmesh_hello_rx(lmesh_node *node, const lmesh_frame_hdr *hdr, const uint8_t 
     lmesh_neighbor_hello_timing(node, n, (payload[3] & LMESH_HELLO_PERIODIC) != 0);
     if (payload[3] & LMESH_HELLO_PING) {
         lmesh_hello_trigger(node);
+        node->stats.rx_pings++;
+        lmesh_event ev = {.type = LMESH_EV_PING_HEARD, .t_ms = node->now_ms};
+        ev.u.neighbor.id = tx;
+        ev.u.neighbor.rssi = rssi;
+        ev.u.neighbor.snr = snr;
+        lmesh_emit(node, &ev);
     }
     lmesh_route_update(node, n, tx, their_seqno, 0);
 

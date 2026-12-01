@@ -21,9 +21,12 @@ function renderSelf() {
     ["Link failures", s ? s.link_failures : "—"],
     ["Dropped", s ? s.evicted + s.expired + s.hop_limit_drops : "—"],
     ["Bad frames", s ? s.rx_bad_tag + s.rx_foreign + s.rx_malformed : "—"],
+    ["Ignored frames", s && s.rx_ignored !== undefined ? s.rx_ignored : "—"],
+    ["Pings sent / heard", s && s.rx_pings !== undefined ? `${s.tx_pings} / ${s.rx_pings}` : "—"],
   ];
   $("self").innerHTML = tiles.map(([k, v]) => `<div><span>${T(k)}</span><b>${esc(v)}</b></div>`).join("");
   $("self-more").innerHTML = more.map(([k, v]) => `<div><span>${T(k)}</span><b>${esc(v)}</b></div>`).join("");
+  renderIgnore();
   if (!s) { $("frames").innerHTML = ""; return; }
   $("frames").innerHTML = `<tr><th>${T("Frames")}</th>${FRAME_TYPES.map(t => `<th>${T(t)}</th>`).join("")}</tr>` +
     `<tr><td>Sent</td>${FRAME_TYPES.map((_, i) => `<td>${s.tx_frames[i]}</td>`).join("")}</tr>` +
@@ -64,3 +67,33 @@ async function sendPing() {
   for (const ms of [1500, 3500, 6000]) setTimeout(refresh, ms / k);
 }
 $("btn-ping").onclick = sendPing;
+
+/* Ignore list: nodes whose frames this node drops on receipt, to force multi-hop paths between nodes in radio range. */
+function renderIgnore() {
+  const row = $("ignore-row");
+  row.hidden = !Array.isArray(st.ignored) || st.down;
+  if (row.hidden) return;
+  $("ignore-list").innerHTML = st.ignored.length
+    ? st.ignored.map(id => `<button type="button" class="chip" data-unignore="${id}" title="Stop ignoring node ${id}">${id} ×</button>`).join("")
+    : `<span class="muted">none</span>`;
+  $("btn-ignore").disabled = !transport;
+}
+async function setIgnore(line) {
+  let res;
+  try { res = await command(line, false, { accept: o => Array.isArray(o.ignored) }); } catch (e) { log(String(e.message || e), "err"); return; }
+  if (!res.ok) { log(`${line}: ${res.reason}`, "err"); return; }
+  st.ignored = res.ignored;
+  renderIgnore();
+  refresh();
+}
+$("btn-ignore").onclick = () => {
+  const id = Number($("ignore-id").value);
+  if (!Number.isInteger(id) || id < 1 || id > 254) return;
+  $("ignore-id").value = "";
+  setIgnore(`ignore ${id}`);
+};
+$("ignore-id").addEventListener("keydown", e => { if (e.key === "Enter") $("btn-ignore").click(); });
+$("ignore-list").addEventListener("click", e => {
+  const b = e.target.closest("[data-unignore]");
+  if (b) setIgnore(`unignore ${b.dataset.unignore}`);
+});

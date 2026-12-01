@@ -26,6 +26,8 @@ function explainCommand(line) {
     stats: "Checking node counters",
     status: "Broadcasting this node's status",
     ping: "Pinging neighbors with a HELLO beacon",
+    ignore: args.length ? `Ignoring frames heard directly from node ${args[0]}` : "Checking the ignore list",
+    unignore: `No longer ignoring node ${args[0] || "?"}`,
   };
   if (names[verb]) return `${names[verb]}…`;
   if (["send", "cmd", "tel"].includes(verb)) {
@@ -60,6 +62,7 @@ function explainLine(raw) {
       case "rx":
         return `Received a ${o.type || "data"} message from node ${o.origin} over ${o.hops} hop${o.hops === 1 ? "" : "s"}: ${o.text ?? o.hex ?? "[no content]"}`;
       case "status": return `Received a status update from node ${o.node}.`;
+      case "ping": return `Pinged by node ${o.from} (signal ${o.rssi ?? "—"} dBm, signal-to-noise ${o.snr ?? "—"} dB); answering with a HELLO.`;
       case "store": return `Message store now has ${o.depth} item${o.depth === 1 ? "" : "s"}.`;
       default: return raw;
     }
@@ -78,6 +81,7 @@ function explainLine(raw) {
   if (o.delivered !== undefined && o.ack_timeouts !== undefined) return `Node counters: ${o.delivered} messages delivered, ${o.ack_timeouts} acknowledgment timeouts, ${o.link_failures} link failures.`;
   if (o.role !== undefined && o.origin !== undefined && o.id !== undefined) return `Message ${o.id} from node ${o.origin}: ${o.state || o.role}${o.dest !== undefined ? `, addressed to node ${o.dest}` : ""}.`;
   if (o.ok === true && o.origin !== undefined && o.id !== undefined) return `Message ${o.id} accepted by node ${o.origin}.`;
+  if (o.ok === true && Array.isArray(o.ignored)) return o.ignored.length ? `Ignoring frames heard directly from node ${o.ignored.join(", ")}.` : "Not ignoring any node.";
   if (o.ok === true) return "Command completed.";
   return raw;
 }
@@ -104,6 +108,8 @@ const HELP = [  // the line protocol of SPEC.md Section 11; "help" itself is ans
   ["cmd <dest> <lifetime_s> <text>", "send a command"],
   ["tel <dest> <lifetime_s> <hex>", "send telemetry as hex"],
   ["cancel <id>", "drop a message this node sent, if not yet transmitted"],
+  ["ignore [id]", "drop frames heard directly from a node (list them with no id)"],
+  ["unignore <id|all>", "stop ignoring a node"],
 ];
 const SIM_HELP = [
   ["@attach <node>", "plug into another node"],

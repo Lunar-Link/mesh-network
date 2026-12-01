@@ -7,6 +7,7 @@ const GLOSSARY = {
   "HELLO": "A short beacon every node broadcasts about every 10 s, so neighbors know it is there and how well they hear it.",
   "HELLO every": "Average time between this neighbor's HELLO beacons, ± how much it varies. Lost beacons make it longer and more spread out.",
   "Ping": "Broadcast a HELLO beacon now. Every neighbor that hears it answers with its own.",
+  "Ignore": "Testing aid: this node drops every frame it hears directly from these nodes, so traffic between them has to go through another node. Setting it on one side is enough. Cleared when the node restarts.",
   "answered": "A HELLO from this neighbor arrived after the ping.",
   "RSSI": "Received signal strength, in dBm. Closer to 0 is stronger; around −120 is very weak.",
   "SNR": "Signal-to-noise ratio, in dB: how far the signal stands above background noise. Higher is better.",
