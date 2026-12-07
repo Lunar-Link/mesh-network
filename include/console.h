@@ -1,5 +1,5 @@
-/* The line protocol (SPEC.md Section 11) on the host UART: the ST-LINK virtual COM port on a Nucleo, a USB serial
-   adapter on a Blue Pill. */
+/* The line protocol (SPEC.md Section 11) on the host serial stream: the ST-LINK virtual COM port on a Nucleo, a USB serial
+   adapter on a Blue Pill, USB CDC on the LR2021 node board. */
 #ifndef CONSOLE_H
 #define CONSOLE_H
 

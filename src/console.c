@@ -1,4 +1,5 @@
-/* Line protocol on the host UART: assembles command lines, passes them to the library, queues replies and events. */
+/* Line protocol on the host serial stream (a UART, or USB CDC on the node board): assembles command lines, passes
+   them to the library, queues replies and events. */
 #include "console.h"
 
 #include <string.h>
@@ -33,7 +34,11 @@ static char reply[TX_SIZE - EVENT_RESERVE];
 
 void console_init(void)
 {
+#ifdef HOST_UART
     serial_init(&port, &board_host_uart, rx_buf, sizeof rx_buf, tx_buf, sizeof tx_buf);
+#else
+    serial_init(&port, NULL, rx_buf, sizeof rx_buf, tx_buf, sizeof tx_buf); /* the board's own transport, such as USB */
+#endif
 }
 
 static void run_line(lmesh_node *node)

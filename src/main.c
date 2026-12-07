@@ -27,15 +27,18 @@ int main(void)
         }
     }
 
-    /* SysTick wakes the core every millisecond, so __WFI never sleeps past a due timer. */
+    /* SysTick wakes the core every millisecond, so the default board_sleep (__WFI) never sleeps past a due timer; a
+       board that stops SysTick in its sleep is told how long it may sleep. */
     uint32_t wake = HAL_GetTick();
     for (;;) {
         bool work = console_poll(&node);
         work = radio_poll(&node) || work;
+        work = board_service(&node) || work;
         if (work || (int32_t)(HAL_GetTick() - wake) >= 0) {
             lmesh_tick(&node);
             wake = HAL_GetTick() + lmesh_next_wake_ms(&node);
         }
-        __WFI();
+        int32_t left = (int32_t)(wake - HAL_GetTick());
+        board_sleep(left > 0 ? (uint32_t)left : 0u);
     }
 }

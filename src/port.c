@@ -1,4 +1,5 @@
-/* Platform port: SysTick clock, seeded random numbers, the selected radio driver, battery sense, flash storage. */
+/* Platform port: SysTick clock, seeded random numbers, the selected radio driver, battery sense, flash storage, and
+   the node identity (compiled in, which a board may override). */
 #include "port.h"
 
 #include <string.h>
@@ -95,4 +96,5 @@ void port_identity(lmesh_identity *ident)
     memcpy(ident->key, key, sizeof key);
     ident->station_id_len = (uint8_t)(sizeof STATION_ID - 1);
     memcpy(ident->station_id, STATION_ID, sizeof STATION_ID - 1);
+    board_identity(ident);
 }

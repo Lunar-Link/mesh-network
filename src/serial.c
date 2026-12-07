@@ -1,5 +1,8 @@
-/* Interrupt-driven UART byte streams; the HAL completion callbacks for every UART land here. */
+/* Interrupt-driven UART byte streams; the HAL completion callbacks for every UART land here. Empty on a board whose
+   console is USB (CONSOLE_USB), where the board's own code provides these functions. */
 #include "serial.h"
+
+#if !defined(CONSOLE_USB)
 
 #include <string.h>
 
@@ -137,3 +140,4 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *h)
         start_tx(s);
     }
 }
+#endif
