@@ -1,0 +1,26 @@
+{
+  "build": {
+    "core": "stm32",
+    "cpu": "cortex-m0plus",
+    "extra_flags": "-DSTM32U0 -DSTM32U083xx",
+    "f_cpu": "16000000L",
+    "mcu": "stm32u083cct6",
+    "product_line": "STM32U083xx",
+    "ldscript": "boards/STM32U073xC_FLASH.ld"
+  },
+  "debug": {
+    "jlink_device": "STM32U083CC",
+    "openocd_target": "stm32u0x",
+    "svd_path": "STM32U083.svd"
+  },
+  "frameworks": ["stm32cube"],
+  "name": "Lunar-Link LR2021 node (STM32U083CCT6)",
+  "upload": {
+    "maximum_ram_size": 40960,
+    "maximum_size": 262144,
+    "protocol": "stlink",
+    "protocols": ["stlink", "jlink", "cmsis-dap"]
+  },
+  "url": "https://www.st.com/en/microcontrollers-microprocessors/stm32u083cc.html",
+  "vendor": "ST"
+}
