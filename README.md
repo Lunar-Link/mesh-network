@@ -16,10 +16,12 @@ Node software for the Resilient Lunar Surface Communications Network capstone: a
 
 ```
 mesh-network/
-  platformio.ini      board build: Nucleo-F446RE, Nucleo-L476RG or Blue Pill, STM32Cube HAL, one environment per radio and chip
+  platformio.ini      board build: Nucleo-F446RE, Nucleo-L476RG, Blue Pill or the LR2021 node board, STM32Cube HAL, one environment per radio and chip
+  boards/             PlatformIO board file and linker script for the node board's STM32U083CCT6
+  tools/              flashing helper, and the fetch script for the U073 builds' STM32CubeU0, TinyUSB and FatFs
   src/                board application and platform port (table below)
     radio/<driver>/     one folder per radio driver; the build environment picks one
-    mcu/<chip>/         f446, l476 or f103: clock, I2C, ADC, random seed and flash per chip; the environment picks one
+    mcu/<chip>/         f446, l476, f103 or u073: clock, I2C, ADC, random seed and flash per chip; the environment picks one
   include/            firmware headers: pin map, port, radio interface, node identity
   lib/lmesh/          the protocol library, found by PlatformIO automatically
     library.json        manifest and the library's compiler flags
@@ -68,20 +70,24 @@ The folder is a PlatformIO project: `src/` is the firmware and `lib/lmesh/` is t
 |---|---|
 | `src/main.c` | Start-up and the main loop: console, radio, `lmesh_tick()` when due or after input, sleep between interrupts. |
 | `src/board.c`, `include/board.h` | Radio SPI and UART, host serial, battery sense, radio reset line, written against the pin map's names. |
-| `include/pins_nucleo64.h`, `include/pins_bluepill.h` | Pin map per board: which pins, UARTs and interrupt lines carry each function. The two Nucleos share one. |
+| `include/pins_nucleo64.h`, `include/pins_bluepill.h`, `include/pins_lr2021_node.h` | Pin map per board: which pins, UARTs and interrupt lines carry each function. The two Nucleos share one; the last is the Rev 3.5 node board's netlist. |
 | `src/mcu/f446/`, `src/mcu/l476/`, `src/mcu/f103/` | What differs per chip: clock (84 MHz HSI, 80 MHz MSI or 64 MHz HSI), I2C, ADC, the random seed (ADC noise, or the L476's RNG), the storage flash backend, and `mcu.h` with the board's pin map, SPI prescalers, the battery ADC channel and the storage geometry. |
+| `src/mcu/u073/` | The node board's STM32U073: `mcu.c` (16 MHz MSI trimmed by the 32.768 kHz crystal, LSE drive, I2C, ADC, RNG seed, RTC, Sleep or Stop 2), `usb_console.c` (TinyUSB CDC serial on USB-C, in place of `src/serial.c`), `flash.c` (the storage log on the external flash), `w25q128.c` (W25Q128 on SPI2, powered down between operations), `sdcard.c` (card supply switch on SD_EN, debounced card detect, SPI-mode wake-up of a freshly powered card), `sd_diskio.c` (FatFs disk layer for the card in SPI mode), `sdfiles.c` (the card's config file, packet and charger logs, store mirror), `bq25798.c` (charger settings, interrupt and ADC readings, the battery voltage), `node_board.c` (brings these up after `board_init`, applies the card config, polls them, routes the EXTI callbacks). |
+| `include/stm32u0xx_hal_conf.h`, `include/tusb_config.h`, `include/ffconf.h`, `boards/lunarlink_u073.json`, `boards/STM32U073xC_FLASH.ld` | HAL module selection, TinyUSB and FatFs configuration, PlatformIO board and linker script (40 KB RAM) for the U073. |
+| `tools/fetch_u073_deps.py` | Fetches what PlatformIO does not publish for the U073, at pinned versions, into the ignored `.cube/`: ST's HAL, CMSIS device and CMSIS core as a local STM32CubeU0 package, TinyUSB 0.21.0, and FatFs R0.16 (checked against its SHA-256). |
 | `src/port.c` | The `lmesh_port` functions: SysTick clock, random numbers from a per-start seed, the radio driver, battery voltage; the node identity. |
-| `src/console.c` | Line protocol on the host UART (the ST-LINK virtual COM port on a Nucleo, a USB serial adapter on a Blue Pill): command lines in, replies and events out, never blocking. A command waits for room in the transmit ring, so a burst is answered in turn. |
+| `src/console.c` | Line protocol on the host serial stream (the ST-LINK virtual COM port on a Nucleo, a USB serial adapter on a Blue Pill, USB-C on the node board): command lines in, replies and events out, never blocking. A command waits for room in the transmit ring, so a burst is answered in turn. |
 | `src/storage.c` | The library's storage slots in a wear-leveled log at the top of flash (F446: sectors 5 to 7, 384 KB; L476: 64 pages of bank 2, 128 KB; F103: the top 8 KB), safe against power loss mid-write. |
 | `src/serial.c` | Interrupt-driven UART receive and transmit rings shared by the console and UART radios. |
 | `src/interrupts.c` | Interrupt handlers shared by every chip, named through the pin map. |
 | `include/radio.h` | The interface every radio driver implements: init, send, airtime estimate, poll, and optional channel sensing. |
 | `tools/flash.py` | Reads which chip the attached ST-LINK sees (either Nucleo, or a Blue Pill), builds the matching environment and flashes it, with the node id and callsign. |
-| `src/base64url.c`, `include/base64url.h` | Unpadded base64url, for the LR1121's REYAX framing. |
+| `src/base64url.c`, `include/base64url.h` | Unpadded base64url, for the LR1121 and LR2021 REYAX framing. |
 | `include/node_config.h` | Node id, network id, network key and callsign, set per board with `-D` flags. |
 | `src/radio/rylr999/` | REYAX RYLR999 (868/915 MHz LoRa, AT commands over the radio UART): configures the module, sends frames as base64url text, parses `+RCV`, estimates airtime with Semtech's formula. |
 | `src/radio/rylr498/` | REYAX RYLR498 (433 MHz LoRa, AT commands over the radio UART): the RYLR999 driver's scheme at the RF study's band and settings, with a fallback for firmware that cannot store the band. |
 | `src/radio/lr1121/` | Waveshare Core1121-LF (Semtech LR1121 over SPI1): own SPI command layer with BUSY handling, bring-up with TCXO, RF switch and calibration, LoRa frames in the REYAX modules' on-air form (or raw), CAD channel sensing, power down. |
+| `src/radio/lr2021/` | Semtech LR2021 on the node board (SPI1, sub-GHz path at 433 MHz): own SPI command layer with BUSY handling, patch RAM load and check, bring-up with crystal, DC-DC and front-end calibration, LoRa frames in the REYAX on-air form (or raw), CAD channel sensing. Opcodes and patch RAM from Semtech's lr20xx_driver v2.1.0. |
 | `src/radio/none/` | No radio: frames go nowhere and complete after the simulator's airtime model. For testing the console on one board. |
 
 ### Simulator and tests
@@ -113,6 +119,9 @@ The folder is a PlatformIO project: `src/` is the firmware and `lib/lmesh/` is t
 - **Priority without starvation.** Weighted round-robin across urgent, normal, and routine classes with weights 4:2:1, bounding a routine message's wait to seven handovers.
 - **Status floods and a node table.** Each node floods a small health frame about once a minute; every node holds a table of all nodes and their links, so the interface can be plugged into any node.
 - **Line protocol for the interface.** Text commands in, one JSON object per line out. The node never waits on it.
+- **Board hooks with weak defaults.** `board_extra_init`, `board_service`, `board_sleep`, `board_identity` and `board_rx_packet` are weak in `board.c`; a board with more parts (charger, flash, card, RTC sleep, a config file, a packet log) overrides them in its `src/mcu/<chip>/` folder, so the main loop and the Nucleo builds stay unchanged.
+- **Config with a compiled-in fallback.** The node board reads its identity and radio settings from a text file on the card at start-up, validates them as a set and falls back to the `-D` values, so a node is re-configured without re-flashing and never fails to start for a bad file.
+- **Shared SPI bus with a switched card.** The flash and the microSD card share SPI2, and an unpowered card clamps the bus, so card power is reference-counted between the card and flash users and the SPI2 pins are released to analog whenever the card supply is off. Each time the supply comes on with a card in the slot, `sdcard.c` sends 80 clocks with the card deselected and then CMD0 (at 250 kHz) so the card is in SPI mode before any flash traffic: a card left in its native SD mode ignores chip select and would listen to the flash commands on SCK/MOSI (audit 2026-12-04).
 - **Host simulation first.** Deterministic, seeded scenarios with built-in invariant checks gate each phase before hardware.
 - **Terrain links from a precomputed table.** The R2 hybrid model with antenna patterns runs offline in Python, the same model as the Malapert planner; the simulator reads directed loss per time step, so runs stay seeded, fast and Python-free. Seeds sample the model's error instead of only the protocol's randomness.
 
@@ -136,7 +145,7 @@ The browser interface for a node is in `interface/`; `python interface/serve.py 
 
 CTest runs the unit tests, seed 1 of every scenario, 20-seed sweeps of S3, S6, S9, S11 and S15, and the terrain run on plan 0 (seed 1, and 10 seeds with model error). The build defaults to Release; a sweep of 200 seeds takes seconds.
 
-The board firmware builds with PlatformIO (the VS Code extension, or `pio` from its core) for a Nucleo-F446RE, a Nucleo-L476RG or a Blue Pill (STM32F103C8). The two Nucleo-64 boards take the same wiring; the Blue Pill has its own pin map and smaller tables (see below). Environments are named `<radio>_<chip>`, with chip `f446`, `l476` or `f103`. The radios are `rylr999` (`rylr999_f446` is the default), `lr1121` (the 433 MHz design radio), `rylr498` (a 433 MHz AT-command module) and `none` (no radio).
+The board firmware builds with PlatformIO (the VS Code extension, or `pio` from its core) for a Nucleo-F446RE, a Nucleo-L476RG or a Blue Pill (STM32F103C8). The two Nucleo-64 boards take the same wiring; the Blue Pill has its own pin map and smaller tables (see below). Environments are named `<radio>_<chip>`, with chip `f446`, `l476`, `f103` or `u073`. The radios are `rylr999` (`rylr999_f446` is the default), `lr1121` (the 433 MHz design radio), `rylr498` (a 433 MHz AT-command module) and `none` (no radio).
 
 The easiest way to flash is `tools/flash.py`. It asks the attached ST-LINK which chip it sees, builds the matching environment and programs it. Give each board its own node id, and the callsign before transmitting:
 
@@ -175,6 +184,32 @@ Message ids, the route sequence number and the duplicate windows survive resets 
 - **Smaller tables.** To fit the RAM, `platformio.ini` builds these environments with 12 store records (default 64), 8 neighbors (16), 16 recent-forward entries (64) and a 2 KB console ring (8 KB). The sizes are local, so a Blue Pill works in a network of nodes built with the defaults. It holds at most 12 messages at a time (its own unconfirmed ones and those it relays): a `send` beyond that is refused until one completes, and relayed messages are evicted in the specified order. It tracks at most 8 neighbors. A table dump holds about 1 KB and then ends with `"truncated":true`: 5 `links` rows, 5 or 6 `nodes` rows, 7 `msgs` rows and 15 `routes` rows, so the interface shows that many.
 - **Storage.** The log is the top 8 KB of flash, so it wears faster than on the Nucleos. The duplicate windows are saved at most once a minute (10 s elsewhere), which gives about 80 days of continuous incoming messages at the flash's rated 10,000 erase cycles; after a power cut, a message delivered in the last minute may be delivered once more.
 - **Power.** Run the RYLR999 from its own 5 V supply as on the Nucleo. The Blue Pill's 3.3 V regulator is small and differs from board to board, and a RYLR498 or Core1121-LF draws about 140 mA at +22 dBm, so give the module its own 3.3 V supply, grounds joined, unless the board's regulator is known to carry it.
+
+**LR2021 node board (STM32U0).** `lr2021_u073`, `none_u073` and `lr2021_u073_bringup` build for the R1 node board (STM32U083CCT6, LR2021, BQ25798, W25Q128, microSD). The board took the U083 on 6 Dec 2026 because JLCPCB stocks it; it is the U073 with an AES block and the same pins, so the folder and environment names stay `u073` and the board file targets the U083 (device define, startup file). They build, but no board has run them yet. PlatformIO has no STM32U0 framework, TinyUSB or FatFs package for this, so fetch them once (git and network needed; they land in the ignored `.cube/` folder):
+
+```
+python tools/fetch_u073_deps.py
+pio run -e lr2021_u073
+```
+
+- **First power-up.** Flash `lr2021_u073_bringup` first: the charger keeps its power-on settings, the card is not mounted and the storage flash is not used, so the clock, the USB console and the radio come up alone. Flash over SWD (J3, `pio run -e lr2021_u073_bringup -t upload`): new STM32U0 parts may ship with nBOOT_SEL set, so the BOOT button may do nothing until the option bytes are changed, and `tools/flash.py` has no U0 entry. If setup stops, LED1 blinks a code (that many blinks, a pause, again): 2 clock, 3 SPI, 4 I2C, 5 UART, 6 HardFault, 1 other. The `board` event names the reset cause (`pin`, `power`, `watchdog`, `software`, `low_power`).
+- **Watchdog.** The independent watchdog (about 8 s) starts at the end of setup and is fed from the main loop; it is frozen while a debugger halts the core, and off with `-DU073_STOP2=1`. `-DNODE_WATCHDOG=0` turns it off.
+- **Charger input.** The input current limit and MPPT follow the input the charger has switched in: USB-C gets 500 mA (`-DCHARGER_IINDPM_USB_MA=1500` for a wall charger) and no MPPT, because MPPT stops the converter to sample the input and runs the system from the battery meanwhile; the solar input gets 1.5 A and MPPT. The `charger` event names the active input.
+- **Size.** `lr2021_u073` uses about 72 KB of flash and 28 KB of RAM, so it needs the 256 KB part; it no longer fits the 64 KB C8T6. The tables are cut as on the Blue Pill but less: 32 store records, 12 neighbors, 32 recent-forward entries.
+- **Console** is USB-C as a CDC serial port (TinyUSB), with the same line protocol; the port's serial number is the chip's unique id. Output is dropped while no host has the port open, and the `board` and `config` events are printed again each time one opens it. USART2 on J4 is not used.
+- **Listening and sleep.** The radio stays in continuous receive between transmissions (always-on RX). Between events the core waits in Sleep mode; with `-DU073_STOP2=1` it uses Stop 2 instead, woken by the radio's interrupt, the charger, card detect or the RTC, except while USB power is present or a host is attached. Stop 2 is off by default until it has been measured on a board.
+- **Storage** is the first 256 KB of the W25Q128 (64 sectors of 4 KB). The flash shares SPI2 with the card, so each flash access powers the card supply through SD_EN; the boot scan of the log costs a few hundred ms.
+- **microSD.** Card detect on PB3 has no internal pull (R53 is the pull-up), interrupts on both edges and a 15 ms debounce; `-DSD_CD_CARD_IN_LEVEL=1` if the switch reads high with a card in. A FAT32 card (8.3 names) is mounted at start-up and whenever one is inserted, and holds:
+  - `NODE.CFG`, read at start-up: `node_id`, `station_id`, `freq_hz`, `sf`, `bw_khz`, `cr` (as `4/5`), `power_dbm`, `preamble`, one `key=value` per line. Missing lines keep the compiled-in values; radio values out of range are refused as a set and the compiled-in radio settings used. A card without the file gets a template with the compiled-in values. The `config` event says which source was used.
+  - `RXLOG.CSV`: one row per received frame (boot, time, RSSI, SNR, sender, receiver, frame type, sequence, network, length), written every 10 s or when 768 bytes wait.
+  - `POWER.CSV`: one row per charger reading, every 60 s (VBAT, VBUS, VSOL, VSYS, IBAT, TS, charge and input status).
+  - `STORE.CSV`: the message store as `lmesh_messages` reports it (origin, id, destination, type, priority, state, role, lifetime, attempts, hops), rewritten when it changes and every 10 minutes.
+  - `BOOTS.TXT`: the boot counter that the `boot` column uses.
+
+  Files are opened and closed for each write, so pulling the card loses at most the unwritten packet rows. With no card the node runs as before; a card that fails is unmounted and tried again a minute later.
+- **Charger.** On start the firmware turns the BQ25798 watchdog and its D+/D- input detection off and sets the charge current (`-DCHARGER_ICHG_MA`, default 1000 mA, 0.33C for the R1 18650 of about 3000 mAh), input limit (`-DCHARGER_IINDPM_MA`, 1500) and solar MPPT (`-DCHARGER_MPPT`, on). D+/D- are open on the board, so IINDPM is written again on every input plug-in, input-status change and charger reset. It takes a one-shot ADC reading every minute and prints `{"ev":"charger",...}`; VBAT from it is the node's battery voltage. TS and JEITA stay at the chip's defaults.
+- **LR2021.** Settings are `-D` flags at the top of `lr2021.c` as for the LR1121 (same defaults and REYAX framing), or `NODE.CFG` on the card. The PA values come from Semtech's table for its own sub-600 MHz match, not this board's, so measure power with `-DLR2021_TEST_CW_MS=30000` before trusting the power setting; `power_dbm` is rounded down to a row of that table (22, 14, 10 or 0 dBm). The radio interrupt is DIO9 on PB11.
+- **LSE.** Y2 (Epson FC-135, 9 pF) runs at medium-high drive, from AN2867's gain margin for its 70 kOhm worst-case ESR.
 
 **RYLR999 wiring.** Module RXD_LoRa to A0 (PA0), TXD_LoRa to A1 (PA1), RST to D9 (PC7), GND to GND. The module needs 5 V at up to 950 mA at +30 dBm, more than the Nucleo's USB supply gives, so power it from a separate 5 V supply with grounds joined. The driver defaults to +10 dBm for the bench. The driver queries the module's settings at start and writes only those that differ, because the module keeps them in flash. RF settings are `-D` flags in `rylr999.c` and must match on every node. It never sets the module's `AT+CPIN` password, which would encrypt the link (not allowed under Part 97).
 
