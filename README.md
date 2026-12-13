@@ -92,7 +92,7 @@ The folder is a PlatformIO project: `src/` is the firmware and `lib/lmesh/` is t
 | `sim/sim_topo.c` | Topologies: line, diamond, random connected graphs from a seed, BFS distances, diameter, kill candidates that keep the graph connected. |
 | `sim/sim_check.c` | Observation and checks: event and frame capture, convergence tracking, route-graph loop walk, per-hop metric identity, metrics and CSV output. |
 | `sim/sim_msg.c` | Message tracking: per-message state history, exactly-once delivery, one terminal state per message, hop-count bound, store-record disappearance audit. |
-| `sim/sim_scenarios.c` | Scenarios S1 to S15 of PLAN.md Section 5 plus S12L, and `terrain`: a crew walking a route over a link table, telemetry up every 30 s and messages down every 60 s, with physics and route outage per second and an optional timeline CSV. |
+| `sim/sim_scenarios.c` | Scenarios S1 to S16 of PLAN.md Section 5 plus S12L, and `terrain`: a crew walking a route over a link table, telemetry up every 30 s and messages down every 60 s, with physics and route outage per second and an optional timeline CSV. |
 | `sim/sim_terrain.c` | Terrain medium: reads a link table from `terrain-sims/models/linktable.py`, turns margin into frame loss with a logistic curve, sets RSSI and SNR, powers relays on at their drop time, and draws model error per seed (a common bias plus a per-pair offset that decorrelates along a mobile node's track). |
 | `sim/terrain/` | Link tables; `plan0.txt` is route plan 0 (design-reference EVA, 2 km) at SF9 with isotropic antennas, used by CTest. |
 | `sim/sim_console.c` | `lmesh_console [line\|ring\|diamond\|random] [nodes] [seed] [loss_pct]`: a simulated network with one node's line protocol on stdin and stdout, advanced by `@t <ms>` lines; `@kill`, `@revive`, `@cut`, `@join`, `@attach`, `@topo` control it. Drives `interface/` without boards. |
@@ -136,7 +136,7 @@ The browser interface for a node is in `interface/`; `python interface/serve.py 
 
 `-DLMESH_PROFILE=<name>` on the first command builds the library, simulator and tests with a board's settings: `radio` (the radio environments' timers), `f103` and `u073` (the same timers with that board's table sizes), `cmac` (the same timers with AES-CMAC tags) or `default`. Use a build folder per profile. Scenario times that wait for routing follow the HELLO period and offered loads follow the store size; CI runs all five.
 
-CTest runs the unit tests, seed 1 of every scenario, 20-seed sweeps of S3, S6, S9, S11 and S15, and the terrain run on plan 0 (seed 1, and 10 seeds with model error). The build defaults to Release; a sweep of 200 seeds takes seconds.
+CTest runs the unit tests, seed 1 of every scenario, 20-seed sweeps of S3, S6, S9, S11, S15 and S16, and the terrain run on plan 0 (seed 1, and 10 seeds with model error). The build defaults to Release; a sweep of 200 seeds takes seconds.
 
 The board firmware builds with PlatformIO (the VS Code extension, or `pio` from its core) for a Nucleo-F446RE, a Nucleo-L476RG or a Blue Pill (STM32F103C8). The two Nucleo-64 boards take the same wiring; the Blue Pill has its own pin map and smaller tables (see below). Environments are named `<radio>_<chip>`, with chip `f446`, `l476` or `f103`. The radios are `rylr999` (`rylr999_f446` is the default), `lr1121` (the 433 MHz design radio), `rylr498` (a 433 MHz AT-command module) and `none` (no radio).
 

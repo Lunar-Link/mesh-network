@@ -1,4 +1,4 @@
-/* Simulator scenarios S1-S15 from PLAN.md Section 5, the smoke run, and the terrain run over a link table. */
+/* Simulator scenarios S1-S16 from PLAN.md Section 5, the smoke run, and the terrain run over a link table. */
 #include "sim_scenarios.h"
 
 #include <string.h>
@@ -622,14 +622,16 @@ static void scen_s13(sim_run *r)
 /* Offered loads follow the store: 100 messages and 32 waiting at the default 64 records. The checks on delivery, order
  * and duplicates are the same for every size. S9 overloads the default store, and a message evicted at both its origin
  * and the first relay is lost (PLAN.md, open item 16): rare with 64 records, several percent of runs with 12 or 32. A
- * smaller store is therefore offered what it can hold, so S9 tests delivery over lossy links there and not overload. */
+ * smaller store is therefore offered what it can hold; S16 tests overload for every size. */
 #define S9_MESSAGES (LMESH_STORE_SIZE >= 64 ? 100u : LMESH_STORE_SIZE - 2u)
-#define S9_MESSAGES_MAX 100u
 #define S9_SPREAD_MS 1000u
 #define S9_LOSS_PCT 30u
 #define S9_LIFETIME_S 600u
 #define S9_RUN_MS 900000u
 #define S9_ROUTE_WAIT_MS PERIODS(30u)
+#define S16_MESSAGES (3u * LMESH_STORE_SIZE)
+#define S16_LIFETIME_S 3600u
+#define LOSSY_MESSAGES_MAX (S16_MESSAGES > 100u ? S16_MESSAGES : 100u)
 #define S10_PER_CLASS 4
 #define S10_SHORT_S 30u
 #define S10_SHORT_SLACK_MS 2000u
@@ -1041,12 +1043,14 @@ static void scen_s8(sim_run *r)
     }
 }
 
-static void scen_s9(sim_run *r)
+/* Offers count messages to node 1 for node 4, one a second, over lossy links. Every accepted one must arrive once and end in
+ * one state. Returns the number refused for a full store. */
+static uint32_t lossy_line(sim_run *r, uint32_t count, uint32_t lifetime_s, uint32_t run_ms)
 {
     traffic tr;
     sim_topo t;
-    static sim_track *tk[S9_MESSAGES_MAX];
-    uint32_t due[S9_MESSAGES_MAX];
+    static sim_track *tk[LOSSY_MESSAGES_MAX];
+    static uint32_t due[LOSSY_MESSAGES_MAX];
     topo_line(&t, 4);
     msg_setup(r, &tr, &t, S9_LOSS_PCT, false);
     uint32_t w0 = r->net.now_ms;
@@ -1054,18 +1058,18 @@ static void scen_s9(sim_run *r)
         traffic_step(r, &tr, SAMPLE_MS);
     }
     uint32_t t0 = r->net.now_ms;
-    for (uint32_t k = 0; k < S9_MESSAGES; k++) {
+    for (uint32_t k = 0; k < count; k++) {
         due[k] = t0 + k * S9_SPREAD_MS + sim_rand(&r->net) % S9_SPREAD_MS;
         tk[k] = NULL;
     }
     uint32_t next = 0, refused = 0;
-    while (r->net.now_ms - t0 < S9_RUN_MS) {
-        while (next < S9_MESSAGES && (int32_t)(r->net.now_ms - due[next]) >= 0) {
+    while (r->net.now_ms - t0 < run_ms) {
+        while (next < count && (int32_t)(r->net.now_ms - due[next]) >= 0) {
             char text[24]; /* room for any unsigned long, so gcc can prove no truncation */
             snprintf(text, sizeof text, "S9 %03lu", (unsigned long)next);
             lmesh_msg_ref ref;
             lmesh_err e = lmesh_send(&r->net.nodes[NODE_A].mesh, ID_D, LMESH_MSG_TEXT, LMESH_PRIO_NORMAL,
-                                     S9_LIFETIME_S, (const uint8_t *)text, strlen(text), &ref);
+                                     lifetime_s, (const uint8_t *)text, strlen(text), &ref);
             tk[next] = e == LMESH_OK ? msgobs_find(&r->obs.msg, ref) : NULL;
             if (e == LMESH_ERR_FULL) {
                 refused++;
@@ -1075,7 +1079,7 @@ static void scen_s9(sim_run *r)
             }
             next++;
         }
-        if (next == S9_MESSAGES && msgobs_all_terminal(&r->obs.msg)) {
+        if (next == count && msgobs_all_terminal(&r->obs.msg)) {
             break;
         }
         traffic_step(r, &tr, TRAFFIC_STEP_MS);
@@ -1083,7 +1087,7 @@ static void scen_s9(sim_run *r)
     traffic_step(r, &tr, SAMPLE_MS);
     metric_set(&r->m, M_REFUSED_SUBMITS, refused);
     uint32_t missing = 0, multiple = 0, open = 0;
-    for (uint32_t k = 0; k < S9_MESSAGES; k++) {
+    for (uint32_t k = 0; k < count; k++) {
         if (!tk[k]) {
             continue;
         }
@@ -1093,11 +1097,27 @@ static void scen_s9(sim_run *r)
     }
     if (missing || multiple) {
         metrics_fail(&r->m, "%lu of %lu accepted messages never delivered at 4, %lu delivered more than once",
-                     (unsigned long)missing, (unsigned long)(S9_MESSAGES - refused), (unsigned long)multiple);
+                     (unsigned long)missing, (unsigned long)(count - refused), (unsigned long)multiple);
     }
     if (open) {
         metrics_fail(&r->m, "%lu messages not terminal %lu ms after the first submit", (unsigned long)open,
                      (unsigned long)(r->net.now_ms - t0));
+    }
+    return refused;
+}
+
+static void scen_s9(sim_run *r)
+{
+    (void)lossy_line(r, S9_MESSAGES, S9_LIFETIME_S, S9_RUN_MS);
+}
+
+/* S16: loss and overload together, for every store size. More is offered than the origin can hold or the line can carry,
+ * with a lifetime long enough that only an eviction can lose a message. */
+static void scen_s16(sim_run *r)
+{
+    uint32_t refused = lossy_line(r, S16_MESSAGES, S16_LIFETIME_S, S16_LIFETIME_S * 1000u);
+    if (refused == 0) {
+        metrics_fail(&r->m, "no submit was refused, so the run was not an overload");
     }
 }
 
@@ -1648,7 +1668,8 @@ static void scen_s14(sim_run *r)
 #define S15_LOSS_PCT 30u
 #endif
 #define S15_RUN_MS PERIODS(720u)
-#define S15_DETECT_BOUND_MS ((uint32_t)LMESH_PHI_MAX_SILENCE_MS + SAMPLE_MS)
+/* The requirement, not the library's setting: raising LMESH_PHI_MAX_SILENCE_MS must show up here. */
+#define S15_DETECT_BOUND_MS (PERIODS(9u) + SAMPLE_MS)
 
 static uint32_t s15_events(const sim_run *r, lmesh_event_type type)
 {
@@ -1891,7 +1912,7 @@ static const sim_scenario scenarios[] = {
     {"smoke", scen_smoke}, {"S1", scen_s1},   {"S2", scen_s2},   {"S3", scen_s3},   {"S4", scen_s4},
     {"S5", scen_s5},       {"S6", scen_s6},   {"S7", scen_s7},   {"S8", scen_s8},   {"S9", scen_s9},
     {"S10", scen_s10},     {"S11", scen_s11}, {"S12", scen_s12}, {"S13", scen_s13}, {"S14", scen_s14},
-    {"S12L", scen_s12_line}, {"S15", scen_s15}, {"ignore", scen_ignore}, {"terrain", scen_terrain},
+    {"S12L", scen_s12_line}, {"S15", scen_s15}, {"S16", scen_s16}, {"ignore", scen_ignore}, {"terrain", scen_terrain},
 };
 
 const sim_scenario *sim_find_scenario(const char *name)
