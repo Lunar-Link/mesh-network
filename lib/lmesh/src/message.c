@@ -241,12 +241,13 @@ static void store_receipt(lmesh_node *node, const wire_msg *m, const lmesh_cmd_r
     lmesh_wake_at(node, node->now_ms);
 }
 
+/* Only the message's destination can confirm or reject it; a receipt from any other node is ignored. */
 static void take_receipt(lmesh_node *node, const wire_msg *m)
 {
     uint16_t orig_id = lmesh_get16(m->content);
     uint8_t code = m->content[2];
     lmesh_record *r = lmesh_store_find(node, node->ident.id, orig_id, ORIGIN_ROLES);
-    if (!r) {
+    if (!r || r->dest != m->origin) {
         return;
     }
     uint16_t idx = index_of(node, r);

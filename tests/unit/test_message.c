@@ -817,6 +817,24 @@ static void send_receipt(lmesh_node_id from, uint16_t rid, uint16_t orig_id, uin
     CHECK(data_from(from, m, n) == want);
 }
 
+static void test_receipt_wrong_sender(void)
+{
+    boot();
+    add_neighbor(NB);
+    lmesh_msg_ref a = submit(FAR, LMESH_MSG_TEXT, LMESH_PRIO_NORMAL, 0);
+    lmesh_record *r = rec(ME, a.id);
+    uint8_t role = r->role;
+    int states = count_events(LMESH_EV_MSG_STATE);
+
+    send_receipt(NB, 100, a.id, LMESH_RESULT_DELIVERED, LMESH_ACK_ACCEPTED);
+    send_receipt(NB, 101, a.id, LMESH_RESULT_REJECTED, LMESH_ACK_ACCEPTED);
+    CHECK(rec(ME, a.id) == r && r->role == role);
+    CHECK(count_events(LMESH_EV_MSG_STATE) == states && node.stats.delivered == 0);
+
+    send_receipt(FAR, 100, a.id, LMESH_RESULT_DELIVERED, LMESH_ACK_ACCEPTED);
+    CHECK(last_state_is(a.id, LMESH_STATE_DELIVERED, LMESH_REASON_RECEIPT) && node.stats.delivered == 1);
+}
+
 static void test_receipt_at_origin(void)
 {
     boot();
@@ -972,6 +990,7 @@ int main(void)
     test_malformed();
     test_destination();
     test_receipt_at_origin();
+    test_receipt_wrong_sender();
     test_cancel();
     test_robustness();
     printf("%d checks, %d failures\n", checks, failures);

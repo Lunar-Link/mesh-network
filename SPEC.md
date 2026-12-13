@@ -389,7 +389,7 @@ At relays:
 At the origin:
 
 - When the origin's copy is accepted by a next hop, the record becomes an `ORIGIN_SHADOW`: the content is kept, the state is Transmitted, and an end-to-end timer starts at `LMESH_E2E_RETRY_MIN_MS` (default 30 s), doubling on each accepted re-send to `LMESH_E2E_RETRY_MAX_MS` (default 300 s): 30, 60, 120, 240, then 300 s (Rev. 2). If the timer fires before the receipt, the shadow is re-queued with `RESEND` set and forwarded again; relays and the destination dedup it. This covers a relay that loses power while holding the only copy.
-- A matching receipt sets the state to Delivered (`REJECTED` or `UNSUPPORTED` set Failed), raises the event with the result code, and releases the shadow. Receipts for unknown or already-delivered messages are acknowledged and ignored; a repeated receipt is answered `DUPLICATE` and counted (Rev. 2).
+- A receipt that names the message and comes from the message's own destination sets the state to Delivered (`REJECTED` or `UNSUPPORTED` set Failed), raises the event with the result code, and releases the shadow. Receipts for unknown or already-delivered messages, or from any other node, are acknowledged and ignored; a repeated receipt is answered `DUPLICATE` and counted (Rev. 2).
 - Receipts carry the `RESEND`-independent original id, so the first receipt to arrive wins whichever copy produced it.
 
 ### 9.7 Eviction
