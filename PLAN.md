@@ -259,12 +259,12 @@ Design decisions are folded into SPEC.md Revision 2 and marked "(Rev. 2)" there.
 
   | Timers, loss | Route losses | False downs | Mean detection (worst), s | Airtime, s |
   |---|---|---|---|---|
-  | Default, 10 % | 20.5 → 3.8 | 1.9 → 0.1 | 31.8 (50.9) → 31.8 (52.6) | 307 → 310 |
-  | Default, 30 % | 253.7 → 67.8 | 14.9 → 4.3 | 42.7 (102.4) → 45.4 (88.2) | 330 → 341 |
-  | Default, 50 % | 594.9 → 131.1 | 15.8 → 5.5 | 73.9 (181.8) → 68.0 (89.9) | 358 → 389 |
-  | Radio, 10 % | 16.6 → 2.7 | 1.4 → 0.1 | 190.5 (322.9) → 193.8 (402.2) | 271 → 274 |
-  | Radio, 30 % | 246.1 → 62.9 | 14.5 → 4.3 | 261.5 (538.3) → 278.3 (536.1) | 304 → 317 |
-  | Radio, 50 % | 588.0 → 126.8 | 14.9 → 5.6 | 433.9 (949.0) → 402.2 (539.7) | 342 → 380 |
+  | Default, 10 % | 20.5 → 3.8 | 1.9 → 0.2 | 31.8 (50.9) → 33.5 (67.5) | 307 → 311 |
+  | Default, 30 % | 253.7 → 70.1 | 14.9 → 4.9 | 42.7 (102.4) → 44.2 (88.9) | 330 → 339 |
+  | Default, 50 % | 594.9 → 131.1 | 15.8 → 6.1 | 73.9 (181.8) → 67.0 (89.9) | 358 → 381 |
+  | Radio, 10 % | 16.6 → 2.7 | 1.4 → 0.1 | 190.5 (322.9) → 194.0 (402.2) | 271 → 274 |
+  | Radio, 30 % | 246.1 → 65.7 | 14.5 → 4.7 | 261.5 (538.3) → 263.4 (532.9) | 304 → 315 |
+  | Radio, 50 % | 588.0 → 126.4 | 14.9 → 5.9 | 433.9 (949.0) → 403.3 (539.1) | 342 → 372 |
 
 - **A lost route request stranded a node** (fixed). When the metric through the only next hop rises above the feasibility distance, the node needs a new sequence number from the destination. The request was one flood over lossy hops, sent again only when a HELLO arrived: once a minute with the radio timers, and S9 seed 31 had no route for nearly 10 minutes. It is now repeated after 5 s, 10 s and so on up to a HELLO period, with jitter.
 - **Overload lost accepted messages** (fixed for submits). A full store evicted the origin's shadow of a message that a full relay also evicted, so nothing could send it again. A non-urgent submit is now refused instead. S9 at the default timers, 1,130 seeds: 7 failures → 0; of 100 messages, 0.3 → 13.5 refused at once and 16.7 → 0 accepted and later reported Failed. S16, 40 seeds, runs that lost an accepted message: default 1, radio 4, F103 17, U073 7 → 0 for all.
