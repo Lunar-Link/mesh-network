@@ -45,6 +45,7 @@ typedef struct lmesh_link_state {
 
 typedef struct lmesh_flood_entry {
     bool used;
+    bool unforwarded; /* the transmit queue was full; pass on the next copy heard */
     lmesh_node_id origin;
     uint8_t seq;
 } lmesh_flood_entry;
