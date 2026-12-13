@@ -227,7 +227,7 @@ Every node broadcasts a `HELLO` every `LMESH_HELLO_PERIOD_MS` (default 10 s) wit
 |---|---|---|
 | 0 | 1 | HELLO sequence, per node, wraps |
 | 1 | 2 | Sender's own route sequence number (Section 8.2) |
-| 3 | 1 | Flags: bit 0 `TRIGGERED`, bit 1 `MORE`: the route list continues in the next HELLO, bit 2 `PERIODIC`: sent on the periodic schedule (Rev. 3), bit 3 `PING`: answer with a triggered HELLO (Rev. 3) |
+| 3 | 1 | Flags: bit 0 `TRIGGERED`, bit 1 `MORE`: the route list continues in the next HELLO, bit 2 `PERIODIC`: sent on the periodic schedule (Rev. 3), bit 3 `PING`: answer with a triggered HELLO (Rev. 3), if the frame's receiver is all nodes or this one |
 | 4 | 1 | Neighbor count n |
 | 5 | 2n | n × (neighbor id, reception quality 0–255) |
 | 5 + 2n | 1 | Route count m |
@@ -264,6 +264,8 @@ A neighbor is declared **down** when either its suspicion level φ reaches `LMES
 - With t the time since any HELLO from the neighbor, φ(t) = −log10 P(next periodic HELLO later than t), using a normal distribution N(μ + `LMESH_PHI_PAUSE_MS`, σ²) and the logistic approximation of its tail: y = (t − μ − pause)/σ, z = y (1.5976 + 0.070566 y²), φ = log10(1 + e^z). φ = 1 means a 10 % chance the neighbor is still alive and merely late, φ = 2 a 1 % chance, and so on.
 - The arithmetic is integer (y and z in Q10, φ in hundredths, a 33-entry table for the tail term). φ is monotonic in t, so the time at which it reaches the threshold is computed once per interval sample as μ + pause + y*σ, where y* solves φ(y*) = threshold; the tick compares against that deadline as before.
 - The limit never exceeds `LMESH_PHI_MAX_SILENCE_MS` (default nine HELLO periods). Each long interval raises μ and σ and so the next limit; without the ceiling a link that degrades slowly would stretch its own timeout without bound, and a dead node on it would go unnoticed. A neighbor that reaches the ceiling is declared down although its φ is below the threshold.
+
+**Probe.** When an up neighbor has been silent for `LMESH_PROBE_AFTER_MS` (default 2.5 HELLO periods, so at least two HELLOs in a row were lost), the node sends it a ping (Section 7.1) addressed to that neighbor alone, and repeats it once per HELLO period until the neighbor answers or is declared down. Other nodes in range use the frame as an ordinary HELLO and do not answer. A dead neighbor does not answer, so its silence limit still holds. `LMESH_PROBE_AFTER_MS` 0 turns it off.
 
 With the defaults (threshold 8.00, σ floor 5 s, no pause) a neighbor with a regular schedule is declared down after 36.1 s of silence, the same as Rev. 2, and a lossy neighbor later: S15 (PLAN.md Section 5) measures the trade. Building with `LMESH_PHI_ACCRUAL` 0 restores the Rev. 2 rule; φ is still computed and reported. The interface reads φ, μ and σ per neighbor from `lmesh_neighbors()` (`phi100`, `hello_interval_ms`, `hello_sd_ms`).
 
@@ -548,6 +550,7 @@ Compile-time constants in `lmesh_config.h`; each can be overridden with a `-D` f
 | `LMESH_PHI_MIN_SD_MS` | `LMESH_HELLO_PERIOD_MS` / 2 | Floor on the interval standard deviation. |
 | `LMESH_PHI_PAUSE_MS` | 0 | Added to the mean interval before φ is computed. |
 | `LMESH_PHI_MAX_SILENCE_MS` | 9 × `LMESH_HELLO_PERIOD_MS` | Ceiling on the learned silence limit (90 s; 540 s with the radio builds' 60 s HELLO). |
+| `LMESH_PROBE_AFTER_MS` | 2.5 × `LMESH_HELLO_PERIOD_MS` | Silence after which a neighbor is pinged; 0 for never. |
 | `LMESH_ETX_WINDOW` | 16 | HELLOs in the loss estimate. |
 | `LMESH_ROUTE_HOLD_MS` | 35000 | Advertisement expiry; the sender's silence limit applies if it is longer. |
 | `LMESH_ROUTE_HYSTERESIS` | 4 | 0.5 ETX, in 1/8 units. |

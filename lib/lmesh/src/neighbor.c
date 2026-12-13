@@ -302,6 +302,7 @@ void lmesh_neighbor_hello_seen(lmesh_node *node, lmesh_neighbor *n, uint8_t hell
     }
     n->last_hello_seq = hello_seq;
     n->last_hello_ms = node->now_ms;
+    n->probe_at_ms = node->now_ms + LMESH_PROBE_AFTER_MS;
     n->rx_quality = (uint8_t)((uint32_t)popcount16(n->rx_bitmap) * 255u / LMESH_ETX_WINDOW);
 
     if (listed_us) {
@@ -412,6 +413,20 @@ void lmesh_neighbor_link_result(lmesh_node *node, lmesh_node_id id, bool ok)
     }
 }
 
+/* Asks a neighbor that has gone quiet for a HELLO before the silence limit runs out. On a lossy link most long silences
+ * are runs of lost HELLOs, and one answer clears them; a dead neighbor does not answer, so the limit still holds for it. */
+static void probe_if_quiet(lmesh_node *node, lmesh_neighbor *n)
+{
+    if (LMESH_PROBE_AFTER_MS == 0) {
+        return;
+    }
+    if (lmesh_time_reached(node->now_ms, n->probe_at_ms)) {
+        bool sent = lmesh_hello_probe(node, n->id) == LMESH_OK;
+        n->probe_at_ms = node->now_ms + (sent ? (uint32_t)LMESH_HELLO_PERIOD_MS : (uint32_t)LMESH_TRIGGER_DELAY_MS);
+    }
+    lmesh_wake_at(node, n->probe_at_ms);
+}
+
 void lmesh_neighbor_tick(lmesh_node *node)
 {
     for (size_t i = 0; i < LMESH_MAX_NEIGHBORS; i++) {
@@ -424,6 +439,7 @@ void lmesh_neighbor_tick(lmesh_node *node)
             declare_down(node, n);
         } else {
             lmesh_wake_at(node, deadline);
+            probe_if_quiet(node, n);
         }
     }
 }

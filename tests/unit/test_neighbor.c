@@ -160,6 +160,7 @@ static void test_missed_hellos(void)
     CHECK(limit > LMESH_HELLO_PERIOD_MS);
 
     node.now_ms = t + limit - 1;
+    lmesh_neighbor_tick(&node); /* sends the probe, whose own wake would hide the deadline */
     node.next_wake_ms = node.now_ms + 1000000u;
     lmesh_neighbor_tick(&node);
     CHECK(n->up);

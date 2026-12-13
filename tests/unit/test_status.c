@@ -593,6 +593,8 @@ static void test_over_air(void)
     setup(&a, 5, "N0AIR");
     setup(&b, 6, "");
     set_neighbor(&a, 0, 6, true, true, 11);
+    a.nbr.table[0].last_hello_ms = a.now_ms; /* just heard, so the node does not probe it */
+    a.nbr.table[0].probe_at_ms = a.now_ms + LMESH_PROBE_AFTER_MS;
     a.status.next_ms = a.now_ms + 1000000u;
     sent_len = 0;
     lmesh_err err = lmesh_status_send(&a);

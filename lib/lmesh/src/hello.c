@@ -94,14 +94,14 @@ size_t lmesh_hello_encode(lmesh_node *node, uint8_t *out, size_t out_max)
     return encode(node, out, out_max, 0);
 }
 
-static lmesh_err send_hello(lmesh_node *node, uint8_t flags)
+static lmesh_err send_hello(lmesh_node *node, lmesh_node_id to, uint8_t flags)
 {
     uint8_t buf[LMESH_MAX_PAYLOAD];
     size_t len = encode(node, buf, sizeof buf, flags);
     if (len == 0) {
         return LMESH_ERR_TOO_LONG;
     }
-    return lmesh_link_send(node, LMESH_FT_HELLO, LMESH_ID_ALL, buf, len, LMESH_PRIO_NORMAL, node->now_ms, false,
+    return lmesh_link_send(node, LMESH_FT_HELLO, to, buf, len, LMESH_PRIO_NORMAL, node->now_ms, false,
                            LMESH_OWNER_HELLO, 0);
 }
 
@@ -124,7 +124,7 @@ void lmesh_hello_tick(lmesh_node *node)
 
     if (periodic || triggered) {
         uint8_t flags = (uint8_t)((periodic ? LMESH_HELLO_PERIODIC : 0u) | (triggered ? LMESH_HELLO_TRIGGERED : 0u));
-        (void)send_hello(node, flags);
+        (void)send_hello(node, LMESH_ID_ALL, flags);
     }
     if (triggered) {
         h->trigger_pending = false;
@@ -169,9 +169,19 @@ lmesh_err lmesh_hello_ping(lmesh_node *node)
     if (!lmesh_time_reached(node->now_ms, h->last_ping_ms + LMESH_TRIGGER_MIN_GAP_MS)) {
         return LMESH_ERR_STATE;
     }
-    lmesh_err err = send_hello(node, LMESH_HELLO_PING);
+    lmesh_err err = send_hello(node, LMESH_ID_ALL, LMESH_HELLO_PING);
     if (err == LMESH_OK) {
         h->last_ping_ms = node->now_ms;
+        node->stats.tx_pings++;
+    }
+    return err;
+}
+
+/* A ping addressed to one neighbor: everyone in range uses it as a HELLO, but only that neighbor answers. */
+lmesh_err lmesh_hello_probe(lmesh_node *node, lmesh_node_id id)
+{
+    lmesh_err err = send_hello(node, id, LMESH_HELLO_PING);
+    if (err == LMESH_OK) {
         node->stats.tx_pings++;
     }
     return err;
@@ -249,7 +259,7 @@ void lmesh_hello_rx(lmesh_node *node, const lmesh_frame_hdr *hdr, const uint8_t 
     bool replaced = lmesh_neighbor_restart_check(node, n, payload[0], their_seqno);
     lmesh_neighbor_hello_seen(node, n, payload[0], listed_us, their_quality);
     lmesh_neighbor_hello_timing(node, n, (payload[3] & LMESH_HELLO_PERIODIC) != 0);
-    if (payload[3] & LMESH_HELLO_PING) {
+    if ((payload[3] & LMESH_HELLO_PING) && (hdr->rx == LMESH_ID_ALL || hdr->rx == self)) {
         lmesh_hello_trigger(node);
         node->stats.rx_pings++;
         lmesh_event ev = {.type = LMESH_EV_PING_HEARD, .t_ms = node->now_ms};

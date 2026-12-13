@@ -79,6 +79,11 @@
 #ifndef LMESH_PHI_MAX_SILENCE_MS
 #define LMESH_PHI_MAX_SILENCE_MS (9 * LMESH_HELLO_PERIOD_MS)
 #endif
+/* Silence after which an up neighbor is asked for a HELLO, once per HELLO period until it answers or is declared down.
+ * The default is just past two periods at full jitter, so two HELLOs in a row were lost. 0 turns probing off. */
+#ifndef LMESH_PROBE_AFTER_MS
+#define LMESH_PROBE_AFTER_MS (LMESH_HELLO_PERIOD_MS * 5 / 2)
+#endif
 
 #ifndef LMESH_ROUTE_HOLD_MS
 #define LMESH_ROUTE_HOLD_MS 35000

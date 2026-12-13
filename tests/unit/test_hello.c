@@ -297,6 +297,59 @@ static void test_timing(void)
     CHECK(!h->trigger_pending);
 }
 
+static int queued_hellos_to(const lmesh_node *node, lmesh_node_id to)
+{
+    int c = 0;
+    for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+        const lmesh_txq_entry *e = &node->link.queue[i];
+        c += e->used && e->owner == LMESH_OWNER_HELLO && e->frame.buf[3] == to &&
+             (e->frame.buf[LMESH_HEADER_LEN + 3] & LMESH_HELLO_PING) != 0;
+    }
+    return c;
+}
+
+/* A neighbor that goes quiet is asked for a HELLO, once per period, and only that neighbor answers. */
+static void test_probe(void)
+{
+    uint8_t buf[LMESH_MAX_PAYLOAD];
+    setup(&node_a, 1, 1);
+    setup(&node_b, 2, 1);
+    setup(&node_c, 3, 1);
+    size_t len = lmesh_hello_encode(&node_b, buf, sizeof buf);
+    deliver(&node_a, 2, buf, len);
+    uint32_t t = node_a.now_ms;
+
+    node_a.now_ms = t + LMESH_PROBE_AFTER_MS - 1u;
+    node_a.next_wake_ms = node_a.now_ms + 1000000u;
+    lmesh_neighbor_tick(&node_a);
+    CHECK(queued_hellos_to(&node_a, 2) == 0 && node_a.next_wake_ms == t + LMESH_PROBE_AFTER_MS);
+    node_a.now_ms = t + LMESH_PROBE_AFTER_MS;
+    lmesh_neighbor_tick(&node_a);
+    lmesh_neighbor_tick(&node_a);
+    CHECK(queued_hellos_to(&node_a, 2) == 1 && node_a.stats.tx_pings == 1);
+    node_a.now_ms += LMESH_HELLO_PERIOD_MS;
+    CHECK(node_a.now_ms - t < lmesh_neighbor_silence_limit_ms(&node_a, &node_a.nbr.table[0]));
+    lmesh_neighbor_tick(&node_a);
+    CHECK(queued_hellos_to(&node_a, 2) == 2);
+
+    len = lmesh_hello_encode(&node_a, buf, sizeof buf);
+    buf[3] = LMESH_HELLO_PING;
+    lmesh_frame_hdr h = hello_hdr(1, len);
+    h.rx = 2;
+    node_b.hello.trigger_pending = false;
+    lmesh_hello_rx(&node_b, &h, buf, len, -90, 4);
+    CHECK(node_b.hello.trigger_pending && node_b.stats.rx_pings == 1);
+    lmesh_hello_rx(&node_c, &h, buf, len, -90, 4);
+    CHECK(node_c.stats.rx_pings == 0 && lmesh_neighbor_find(&node_c, 1)->up);
+
+    len = lmesh_hello_encode(&node_b, buf, sizeof buf);
+    deliver(&node_a, 2, buf, len);
+    uint32_t heard = node_a.now_ms;
+    node_a.now_ms = heard + LMESH_PROBE_AFTER_MS - 1u;
+    lmesh_neighbor_tick(&node_a);
+    CHECK(queued_hellos_to(&node_a, 2) == 2);
+}
+
 typedef struct adv_entry {
     lmesh_node_id dest;
     uint16_t seqno;
@@ -520,6 +573,7 @@ int main(void)
     test_pagination();
     test_malformed();
     test_timing();
+    test_probe();
     test_restart();
     test_seqno_bump();
     test_complete_hello();

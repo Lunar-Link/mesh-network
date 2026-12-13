@@ -79,6 +79,7 @@ typedef struct lmesh_neighbor {
     int8_t snr;
     uint32_t last_heard_ms;
     uint32_t last_hello_ms;
+    uint32_t probe_at_ms;
     uint32_t tx_quality_ms;
     lmesh_adv adv[LMESH_MAX_NODES];
     bool own_seqno_valid;
