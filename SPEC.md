@@ -301,7 +301,7 @@ An advertisement (s, m) from a neighbor for destination D is **feasible** if m i
 - **Selection.** Among feasible advertisements from usable, up neighbors, select the one minimizing metric + link ETX. Ties favor the current next hop.
 - **Hysteresis.** Switch away from a working route only if the candidate is better by at least `LMESH_ROUTE_HYSTERESIS` (default 4, that is 0.5 ETX) on two consecutive evaluations. Switch at once if the current route is retracted, its next hop is down, or it has expired.
 - **Retraction.** When a destination becomes unreachable (its next hop went down, or the next hop advertised infinity, and no feasible alternative exists), the node advertises (current sequence number, infinity) for it in the next `LMESH_RETRACT_REPEATS` (default 3) HELLOs and raises `route lost`. Receiving infinity from the selected next hop retracts the route immediately.
-- **Expiry.** An advertisement not refreshed within `LMESH_ROUTE_HOLD_MS` (default 35 s, 3.5 HELLO periods) is treated as infinity.
+- **Expiry.** An advertisement not refreshed within `LMESH_ROUTE_HOLD_MS` (default 35 s, 3.5 HELLO periods), or within the silence limit of the neighbor that sent it (Section 7.3) if that is longer, is treated as infinity. A neighbor that is still up therefore keeps its routes; they go when it is declared down.
 - **Own entry.** A node advertises itself as (own sequence number, 0). A node is always its own best route to itself and never accepts a route to itself.
 - **Hop limit.** Independently of the above, a relay refuses a `DATA` message whose hop count has reached `LMESH_MAX_HOPS` (default 8) with `REFUSED_INVALID`, and a destination refuses one whose count exceeds it, so an eight-hop path still delivers; both count `hop_limit_drops` (Rev. 2). This bounds the damage of any transient loop.
 
@@ -547,7 +547,7 @@ Compile-time constants in `lmesh_config.h`; each can be overridden with a `-D` f
 | `LMESH_PHI_MIN_SD_MS` | `LMESH_HELLO_PERIOD_MS` / 2 | Floor on the interval standard deviation. |
 | `LMESH_PHI_PAUSE_MS` | 0 | Added to the mean interval before φ is computed. |
 | `LMESH_ETX_WINDOW` | 16 | HELLOs in the loss estimate. |
-| `LMESH_ROUTE_HOLD_MS` | 35000 | Advertisement expiry. |
+| `LMESH_ROUTE_HOLD_MS` | 35000 | Advertisement expiry; the sender's silence limit applies if it is longer. |
 | `LMESH_ROUTE_HYSTERESIS` | 4 | 0.5 ETX, in 1/8 units. |
 | `LMESH_RETRACT_REPEATS` | 3 | HELLOs carrying a retraction. |
 | `LMESH_TRIGGER_DELAY_MS` | 1000 | Maximum delay of a triggered HELLO. |

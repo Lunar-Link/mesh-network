@@ -302,14 +302,16 @@ static void test_expiry(void)
     CHECK(lmesh_route_next_hop(&node, 2) == 2);
     n_events = 0;
 
-    node.now_ms = t + LMESH_ROUTE_HOLD_MS - 1;
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(n2);
+    uint32_t hold = limit > LMESH_ROUTE_HOLD_MS ? limit : LMESH_ROUTE_HOLD_MS;
+    node.now_ms = t + hold - 1;
     node.next_wake_ms = node.now_ms + 1000000u;
     lmesh_route_tick(&node);
     CHECK(lmesh_route_next_hop(&node, 2) == 2);
-    CHECK(node.next_wake_ms == t + LMESH_ROUTE_HOLD_MS);
+    CHECK(node.next_wake_ms == t + hold);
     CHECK(n_events == 0);
 
-    node.now_ms = t + LMESH_ROUTE_HOLD_MS;
+    node.now_ms = t + hold;
     lmesh_route_tick(&node);
     CHECK(lmesh_route_next_hop(&node, 2) == LMESH_ID_NONE);
     CHECK(!n2->adv[0].valid);
@@ -317,6 +319,38 @@ static void test_expiry(void)
 
     lmesh_route_update(&node, n2, 2, 1, 0);
     CHECK(lmesh_route_next_hop(&node, 2) == 2);
+}
+
+/* A lossy neighbor's silence limit exceeds the route hold. Its routes last as long as it is up, and go when it is
+ * declared down. */
+static void test_hold_follows_neighbor(void)
+{
+    setup(1);
+    lmesh_neighbor *n2 = usable(2, 8);
+    uint8_t seq = n2->last_hello_seq;
+    for (int i = 0; i <= LMESH_PHI_WINDOW; i++) {
+        node.now_ms += (i % 2 ? 1u : 3u) * (uint32_t)LMESH_HELLO_PERIOD_MS;
+        lmesh_neighbor_hello_seen(&node, n2, ++seq, true, 255);
+        lmesh_neighbor_hello_timing(&node, n2, true);
+    }
+    uint32_t t = node.now_ms;
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(n2);
+    CHECK(limit > LMESH_ROUTE_HOLD_MS + 1000u);
+    lmesh_route_update(&node, n2, 2, 1, 0);
+    lmesh_route_update(&node, n2, 3, 1, 8);
+    n_events = 0;
+
+    node.now_ms = t + LMESH_ROUTE_HOLD_MS + 1000u;
+    lmesh_neighbor_tick(&node);
+    lmesh_route_tick(&node);
+    CHECK(n2->up);
+    CHECK(lmesh_route_next_hop(&node, 2) == 2 && lmesh_route_next_hop(&node, 3) == 2);
+    CHECK(n_events == 0);
+
+    node.now_ms = t + limit;
+    lmesh_neighbor_tick(&node);
+    CHECK(!n2->up);
+    CHECK(lmesh_route_next_hop(&node, 2) == LMESH_ID_NONE && lmesh_route_next_hop(&node, 3) == LMESH_ID_NONE);
 }
 
 static void test_own_seqno(void)
@@ -378,6 +412,7 @@ int main(void)
     test_selection_and_requests();
     test_neighbor_down_retraction();
     test_expiry();
+    test_hold_follows_neighbor();
     test_own_seqno();
     printf("%s (%d checks)\n", failures ? "FAILED" : "ok", checks);
     return failures ? 1 : 0;
