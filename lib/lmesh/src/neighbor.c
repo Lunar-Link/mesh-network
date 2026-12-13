@@ -89,6 +89,7 @@ static uint16_t phi100_of_y(int32_t y_q10)
     return (uint16_t)(p100 > PHI100_MAX ? PHI100_MAX : p100);
 }
 
+/* The y, in Q10, at which phi reaches the threshold. It depends on LMESH_PHI_THRESHOLD alone, so init computes it once. */
 static int32_t phi_threshold_y(void)
 {
     int32_t lo = 0;
@@ -137,14 +138,14 @@ uint16_t lmesh_phi100(uint32_t elapsed_ms, uint32_t mean_ms, uint32_t sd_ms)
     return phi100_of_y((int32_t)y);
 }
 
-static uint32_t phi_limit(uint32_t mean_ms, uint32_t sd_ms)
+static uint32_t phi_limit(const lmesh_node *node, uint32_t mean_ms, uint32_t sd_ms)
 {
-    uint64_t margin = ((uint64_t)phi_threshold_y() * sd_ms + PHI_ONE - 1u) / PHI_ONE;
+    uint64_t margin = ((uint64_t)node->nbr.phi_y_q10 * sd_ms + PHI_ONE - 1u) / PHI_ONE;
     uint64_t limit = (uint64_t)mean_ms + (uint32_t)LMESH_PHI_PAUSE_MS + margin;
     return limit > (uint32_t)LMESH_PHI_MAX_SILENCE_MS ? (uint32_t)LMESH_PHI_MAX_SILENCE_MS : (uint32_t)limit;
 }
 
-static void phi_refresh(lmesh_neighbor *n)
+static void phi_refresh(const lmesh_node *node, lmesh_neighbor *n)
 {
     uint32_t mean = LMESH_HELLO_PERIOD_MS;
     uint32_t sd = 0;
@@ -166,15 +167,20 @@ static void phi_refresh(lmesh_neighbor *n)
     }
     n->phi_mean_ms = mean;
     n->phi_sd_ms = sd;
-    n->phi_limit_ms = phi_limit(mean, sd);
+    n->phi_limit_ms = phi_limit(node, mean, sd);
 }
 
-static void phi_reset(lmesh_neighbor *n)
+static void phi_reset(const lmesh_node *node, lmesh_neighbor *n)
 {
     n->periodic_valid = false;
     n->phi_count = 0;
     n->phi_next = 0;
-    phi_refresh(n);
+    phi_refresh(node, n);
+}
+
+void lmesh_neighbor_init(lmesh_node *node)
+{
+    node->nbr.phi_y_q10 = phi_threshold_y();
 }
 
 static void emit_neighbor(lmesh_node *node, lmesh_event_type type, const lmesh_neighbor *n)
@@ -311,7 +317,7 @@ void lmesh_neighbor_hello_seen(lmesh_node *node, lmesh_neighbor *n, uint8_t hell
     if (!was_up) {
         n->up = true;
         n->fail_count = 0;
-        phi_reset(n);
+        phi_reset(node, n);
         emit_neighbor(node, LMESH_EV_NEIGHBOR_UP, n);
         lmesh_message_route_event(node, n->id);
         lmesh_link_neighbor_reset(node, n->id);
@@ -355,20 +361,21 @@ void lmesh_neighbor_hello_timing(lmesh_node *node, lmesh_neighbor *n, bool perio
         if (n->phi_count < LMESH_PHI_WINDOW) {
             n->phi_count++;
         }
-        phi_refresh(n);
+        phi_refresh(node, n);
     }
     n->last_periodic_ms = node->now_ms;
     n->periodic_valid = true;
 }
 
-uint32_t lmesh_neighbor_silence_limit_ms(const lmesh_neighbor *n)
+uint32_t lmesh_neighbor_silence_limit_ms(const lmesh_node *node, const lmesh_neighbor *n)
 {
 #if LMESH_PHI_ACCRUAL
     if (n->phi_sd_ms == 0) {
-        return phi_limit(LMESH_HELLO_PERIOD_MS, LMESH_PHI_MIN_SD_MS);
+        return phi_limit(node, LMESH_HELLO_PERIOD_MS, LMESH_PHI_MIN_SD_MS);
     }
     return n->phi_limit_ms;
 #else
+    (void)node;
     (void)n;
     return DOWN_AFTER_MS;
 #endif
@@ -412,7 +419,7 @@ void lmesh_neighbor_tick(lmesh_node *node)
         if (!n->used || !n->up) {
             continue;
         }
-        uint32_t deadline = n->last_hello_ms + lmesh_neighbor_silence_limit_ms(n);
+        uint32_t deadline = n->last_hello_ms + lmesh_neighbor_silence_limit_ms(node, n);
         if (lmesh_time_reached(node->now_ms, deadline)) {
             declare_down(node, n);
         } else {

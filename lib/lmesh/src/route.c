@@ -95,15 +95,15 @@ static uint8_t add_metric(uint8_t a, uint8_t b)
 
 /* An advertisement is kept at least as long as its sender is considered up: a lossy neighbor's learned silence limit can
  * be longer than the route hold, and dropping its routes first would make the longer limit useless. */
-static uint32_t adv_expiry(const lmesh_neighbor *n, const lmesh_adv *a)
+static uint32_t adv_expiry(const lmesh_node *node, const lmesh_neighbor *n, const lmesh_adv *a)
 {
-    uint32_t limit = lmesh_neighbor_silence_limit_ms(n);
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(node, n);
     return a->rx_ms + (limit > (uint32_t)LMESH_ROUTE_HOLD_MS ? limit : (uint32_t)LMESH_ROUTE_HOLD_MS);
 }
 
 static bool adv_live(const lmesh_node *node, const lmesh_neighbor *n, const lmesh_adv *a)
 {
-    return a->valid && a->metric8 != LMESH_METRIC_INF && !lmesh_time_reached(node->now_ms, adv_expiry(n, a));
+    return a->valid && a->metric8 != LMESH_METRIC_INF && !lmesh_time_reached(node->now_ms, adv_expiry(node, n, a));
 }
 
 static void lower_fd(lmesh_route *r)
@@ -344,7 +344,7 @@ void lmesh_route_tick(lmesh_node *node)
             if (!a->valid) {
                 continue;
             }
-            uint32_t expiry = adv_expiry(n, a);
+            uint32_t expiry = adv_expiry(node, n, a);
             if (lmesh_time_reached(node->now_ms, expiry)) {
                 a->valid = false;
                 affected[s] = true;

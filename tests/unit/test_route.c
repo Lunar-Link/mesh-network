@@ -302,7 +302,7 @@ static void test_expiry(void)
     CHECK(lmesh_route_next_hop(&node, 2) == 2);
     n_events = 0;
 
-    uint32_t limit = lmesh_neighbor_silence_limit_ms(n2);
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(&node, n2);
     uint32_t hold = limit > LMESH_ROUTE_HOLD_MS ? limit : LMESH_ROUTE_HOLD_MS;
     node.now_ms = t + hold - 1;
     node.next_wake_ms = node.now_ms + 1000000u;
@@ -334,7 +334,7 @@ static void test_hold_follows_neighbor(void)
         lmesh_neighbor_hello_timing(&node, n2, true);
     }
     uint32_t t = node.now_ms;
-    uint32_t limit = lmesh_neighbor_silence_limit_ms(n2);
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(&node, n2);
     CHECK(limit > LMESH_ROUTE_HOLD_MS + 1000u);
     lmesh_route_update(&node, n2, 2, 1, 0);
     lmesh_route_update(&node, n2, 3, 1, 8);
