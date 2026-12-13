@@ -166,7 +166,7 @@ Every transmission is one frame.
 The tag covers the header and payload. Two algorithms are selected at build time:
 
 - **CRC-32** (IEEE polynomial): detects corruption only. For bench work before keys are provisioned.
-- **AES-128-CMAC truncated to 32 bits** under the network key: detects corruption and rejects frames from nodes without the key. This is the deployment setting. It authenticates; it does not encrypt (X1).
+- **AES-128-CMAC truncated to 32 bits** under the network key: detects corruption and rejects frames from nodes without the key. This is the deployment setting; builds default to CRC-32, and `LMESH_TAG_CMAC` 1 selects it (the `_cmac` firmware environments). Nodes with different tags drop each other's frames, so a network changes over together. It authenticates; it does not encrypt (X1), and it does not stop a recorded frame from being replayed (Section 16).
 
 A frame whose tag does not verify is counted and dropped. Relays that rebroadcast a flooded frame recompute the tag because the transmitter, frame sequence, and hop limit change.
 

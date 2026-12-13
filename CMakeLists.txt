@@ -37,7 +37,8 @@ if(NOT LMESH_PROFILE STREQUAL "default")
         # [mcu_u073] in platformio.ini on the pcb-firmware branch; read them from there once it is merged.
         list(APPEND profile_defines LMESH_STORE_SIZE=32 LMESH_MAX_NEIGHBORS=12 LMESH_FWD_CACHE=32)
     elseif(LMESH_PROFILE STREQUAL "cmac")
-        list(APPEND profile_defines LMESH_TAG_CMAC=1)
+        # An all-zero key for the radio driver tests, which include node_config.h. Host programs never reach the air.
+        list(APPEND profile_defines LMESH_TAG_CMAC=1 "NETWORK_KEY={0}")
     elseif(NOT LMESH_PROFILE STREQUAL "radio")
         message(FATAL_ERROR "unknown LMESH_PROFILE '${LMESH_PROFILE}'")
     endif()
@@ -132,6 +133,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_include_directories(test_rylr498 BEFORE PRIVATE tests/unit/rylr498_fake include)
     lmesh_warnings(test_rylr498)
     add_test(NAME test_rylr498 COMMAND test_rylr498)
+
+    # A CMAC firmware build must stop when it has only the published key. The header is copied out of include/ so that a
+    # local include/network_key.h does not hide the failure.
+    if(NOT MSVC)
+        configure_file(include/node_config.h ${CMAKE_CURRENT_BINARY_DIR}/no_key/node_config.h COPYONLY)
+        add_test(NAME cmac_refuses_published_key
+                 COMMAND ${CMAKE_C_COMPILER} -ULMESH_TAG_CMAC -DLMESH_TAG_CMAC=1 -fsyntax-only -x c
+                         -I${CMAKE_CURRENT_SOURCE_DIR}/lib/lmesh/include
+                         ${CMAKE_CURRENT_BINARY_DIR}/no_key/node_config.h)
+        set_tests_properties(cmac_refuses_published_key PROPERTIES PASS_REGULAR_EXPRESSION "needs its own network key")
+    endif()
 
     add_test(NAME sim_smoke COMMAND lmesh_sim smoke 1)
     foreach(scenario S1 S2 S3 S4 S5 S6 S13 S7 S8 S9 S10 S11 S12 S14 S15 ignore)

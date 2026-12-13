@@ -161,6 +161,14 @@ pio run -e rylr999_l476 -t upload
 
 Message ids, the route sequence number and the duplicate windows survive resets and re-flashing; a full chip erase clears them. On connect the node prints a `boot` event and, with the RYLR999, a `radio` event with `"state":"ready"` once the module is configured; then the commands of SPEC.md Section 11 work from any serial terminal.
 
+**Authenticated frames.** The `rylr999_f446_cmac` and `lr1121_l476_cmac` environments tag frames with AES-CMAC instead of CRC-32. They need the network's own key in `include/network_key.h`, which git ignores, and stop with an error without it:
+
+```
+python -c "import os; print('#define NETWORK_KEY {' + ', '.join(map(str, os.urandom(16))) + '}')" | Out-File -Encoding ascii include/network_key.h
+```
+
+Use the same file for every node, and flash them all: nodes with CMAC and nodes with CRC-32 drop each other's frames.
+
 **Blue Pill.** The `f103` environments run the same firmware on a Blue Pill (STM32F103C8T6: 20 KB of RAM, 64 KB of flash). They build, but no Blue Pill has run them yet.
 
 | Function | Blue Pill pin | Notes |
