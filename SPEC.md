@@ -642,7 +642,7 @@ Defined in outline here so that the baseline leaves room for them; not part of t
 - **Fragmentation** of content longer than one frame (header byte 7 reserved for it).
 - **Non-volatile store**: mirroring store records and dedup windows to flash or FRAM so messages survive a power loss (X2). The record checksum and flat layout are in the baseline for this reason.
 - **Duty-cycled receive and sleep**: the protocol already reports its next wake time; the platform decides when to sleep. Preamble-sniffing receive without time synchronization is the candidate mechanism.
-- **Replay protection** without a shared clock: a per-transmitter frame-sequence window at the link layer under the CMAC tag.
+- **Replay protection** without a shared clock: a per-transmitter frame-sequence window at the link layer under the CMAC tag. Until then CMAC does not stop a recorded frame: a replayed `HOP_ACK` is taken if its sender and 8-bit sequence match the frame in flight, and a replayed old HELLO passes for a restart and declares its sender down (Section 7.3).
 - **Broadcast text** to all nodes, as a flooded message type without receipts.
 - **Time distribution** for timestamps in the interface, by carrying the sender's clock in HELLO and adopting the highest.
 - **Link-layer collision model** in the simulator, to study C2 under load before hardware.
