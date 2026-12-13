@@ -1,5 +1,7 @@
 /* HELLO transmission and reception: periodic, triggered, and ping sends, route-list pagination, decoding, vector
  * replacement. */
+#include <string.h>
+
 #include "hello.h"
 #include "link.h"
 #include "neighbor.h"
@@ -18,7 +20,13 @@ typedef struct hello_entry {
     uint16_t seqno;
 } hello_entry;
 
-static size_t route_list(lmesh_node *node, hello_entry *list)
+/* What sending an encoded HELLO uses up; applied only once the frame is in the transmit queue. */
+typedef struct hello_use {
+    uint8_t next_page;
+    bool retracted[LMESH_MAX_NODES];
+} hello_use;
+
+static size_t route_list(const lmesh_node *node, hello_entry *list)
 {
     size_t m = 0;
     list[m++] = (hello_entry){node->ident.id, 0, NO_SLOT, node->route.own_seqno};
@@ -37,13 +45,14 @@ static size_t route_list(lmesh_node *node, hello_entry *list)
     return m;
 }
 
-static size_t encode(lmesh_node *node, uint8_t *out, size_t out_max, uint8_t flags)
+static size_t encode(const lmesh_node *node, uint8_t *out, size_t out_max, uint8_t flags, hello_use *use)
 {
     size_t max = out_max < LMESH_MAX_PAYLOAD ? out_max : LMESH_MAX_PAYLOAD;
     if (!out || max < HELLO_FIXED_LEN + HELLO_ROUTE_LEN) {
         return 0;
     }
 
+    memset(use, 0, sizeof *use);
     size_t pos = HELLO_FIXED_LEN - 1u;
     size_t neighbor_room = (max - HELLO_FIXED_LEN - HELLO_ROUTE_LEN) / HELLO_NEIGHBOR_LEN;
     uint8_t n_count = 0;
@@ -72,37 +81,56 @@ static size_t encode(lmesh_node *node, uint8_t *out, size_t out_max, uint8_t fla
         out[pos + 3] = list[k].metric8;
         pos += HELLO_ROUTE_LEN;
         if (list[k].retract_slot != NO_SLOT) {
-            node->route.table[list[k].retract_slot].retract_left--;
+            use->retracted[list[k].retract_slot] = true;
         }
     }
     if (last < total) {
         flags = (uint8_t)(flags | LMESH_HELLO_MORE);
-        node->hello.page = (uint8_t)(first / per_page + 1u);
-    } else {
-        node->hello.page = 0;
+        use->next_page = (uint8_t)(first / per_page + 1u);
     }
 
-    out[0] = node->nbr.hello_seq++;
+    out[0] = node->nbr.hello_seq;
     lmesh_put16(out + 1, node->route.own_seqno);
     out[3] = flags;
     out[4] = n_count;
     return pos;
 }
 
+static void commit(lmesh_node *node, const hello_use *use)
+{
+    node->nbr.hello_seq++;
+    node->hello.page = use->next_page;
+    for (size_t s = 0; s < LMESH_MAX_NODES; s++) {
+        if (use->retracted[s]) {
+            node->route.table[s].retract_left--;
+        }
+    }
+}
+
 size_t lmesh_hello_encode(lmesh_node *node, uint8_t *out, size_t out_max)
 {
-    return encode(node, out, out_max, 0);
+    hello_use use;
+    size_t len = encode(node, out, out_max, 0, &use);
+    if (len > 0) {
+        commit(node, &use);
+    }
+    return len;
 }
 
 static lmesh_err send_hello(lmesh_node *node, lmesh_node_id to, uint8_t flags)
 {
     uint8_t buf[LMESH_MAX_PAYLOAD];
-    size_t len = encode(node, buf, sizeof buf, flags);
+    hello_use use;
+    size_t len = encode(node, buf, sizeof buf, flags, &use);
     if (len == 0) {
         return LMESH_ERR_TOO_LONG;
     }
-    return lmesh_link_send(node, LMESH_FT_HELLO, to, buf, len, LMESH_PRIO_NORMAL, node->now_ms, false,
-                           LMESH_OWNER_HELLO, 0);
+    lmesh_err err = lmesh_link_send(node, LMESH_FT_HELLO, to, buf, len, LMESH_PRIO_NORMAL, node->now_ms, false,
+                                    LMESH_OWNER_HELLO, 0);
+    if (err == LMESH_OK) {
+        commit(node, &use);
+    }
+    return err;
 }
 
 void lmesh_hello_init(lmesh_node *node)
@@ -124,7 +152,13 @@ void lmesh_hello_tick(lmesh_node *node)
 
     if (periodic || triggered) {
         uint8_t flags = (uint8_t)((periodic ? LMESH_HELLO_PERIODIC : 0u) | (triggered ? LMESH_HELLO_TRIGGERED : 0u));
-        (void)send_hello(node, LMESH_ID_ALL, flags);
+        if (send_hello(node, LMESH_ID_ALL, flags) != LMESH_OK) {
+            uint32_t retry_ms = node->now_ms + LMESH_SEND_RETRY_MS;
+            h->next_ms = periodic ? retry_ms : h->next_ms;
+            h->trigger_at_ms = triggered ? retry_ms : h->trigger_at_ms;
+            periodic = false;
+            triggered = false;
+        }
     }
     if (triggered) {
         h->trigger_pending = false;

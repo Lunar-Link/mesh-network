@@ -239,6 +239,8 @@ When the full route list does not fit in one frame, the sender rotates through i
 
 **Periodic flag and ping (Rev. 3).** `PERIODIC` marks the HELLO sent by the periodic timer, including one that also carries a due triggered update, so receivers can time the periodic schedule without counting triggered sends (Section 7.3). `lmesh_hello_ping()` sends a complete HELLO at once with `PING` set and neither of the other timing flags; it does not move the periodic timer, and a second ping within `LMESH_TRIGGER_MIN_GAP_MS` is refused with `LMESH_ERR_STATE`. A node hearing a ping schedules a triggered HELLO, subject to the usual trigger delay and rate limit, so within about `LMESH_TRIGGER_DELAY_MS` every neighbor in range has refreshed its entry at the pinging node.
 
+A HELLO that finds the transmit queue full is tried again after `LMESH_SEND_RETRY_MS`; its sequence number, its route page and the retraction repeats it carries are used up only by a HELLO that was queued.
+
 ### 7.2 Neighbor table
 
 One entry per neighbor heard, up to `LMESH_MAX_NEIGHBORS` (default 16):
@@ -551,6 +553,7 @@ Compile-time constants in `lmesh_config.h`; each can be overridden with a `-D` f
 | `LMESH_PHI_PAUSE_MS` | 0 | Added to the mean interval before φ is computed. |
 | `LMESH_PHI_MAX_SILENCE_MS` | 9 × `LMESH_HELLO_PERIOD_MS` | Ceiling on the learned silence limit (90 s; 540 s with the radio builds' 60 s HELLO). |
 | `LMESH_PROBE_AFTER_MS` | 2.5 × `LMESH_HELLO_PERIOD_MS` | Silence after which a neighbor is pinged; 0 for never. |
+| `LMESH_SEND_RETRY_MS` | 1000 | Retry of a HELLO or route request that found the transmit queue full. |
 | `LMESH_ETX_WINDOW` | 16 | HELLOs in the loss estimate. |
 | `LMESH_ROUTE_HOLD_MS` | 35000 | Advertisement expiry; the sender's silence limit applies if it is longer. |
 | `LMESH_ROUTE_HYSTERESIS` | 4 | 0.5 ETX, in 1/8 units. |

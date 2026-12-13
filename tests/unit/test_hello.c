@@ -297,6 +297,40 @@ static void test_timing(void)
     CHECK(!h->trigger_pending);
 }
 
+/* A HELLO that finds the transmit queue full uses nothing up and goes out as soon as there is room. */
+static void test_queue_full(void)
+{
+    static const uint8_t filler[1] = {0};
+    setup(&node_a, 1, 2500);
+    lmesh_neighbor *n = lmesh_neighbor_touch(&node_a, 5, -70, 3);
+    lmesh_neighbor_hello_seen(&node_a, n, 1, true, 255);
+    lmesh_route_update(&node_a, n, 5, 1, 0);
+    lmesh_route_update(&node_a, n, 5, 1, LMESH_METRIC_INF);
+    lmesh_route *r = lmesh_route_find(&node_a, 5);
+    CHECK(r && r->retract_left == LMESH_RETRACT_REPEATS && node_a.hello.trigger_pending);
+    for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+        CHECK(lmesh_link_send(&node_a, LMESH_FT_STATUS, LMESH_ID_ALL, filler, sizeof filler, LMESH_PRIO_ROUTINE, 0,
+                              false, LMESH_OWNER_FLOOD, 0) == LMESH_OK);
+    }
+
+    lmesh_hello_state *h = &node_a.hello;
+    uint32_t due = h->next_ms;
+    node_a.now_ms = due;
+    lmesh_hello_tick(&node_a);
+    CHECK(node_a.nbr.hello_seq == 0 && r->retract_left == LMESH_RETRACT_REPEATS);
+    CHECK(h->trigger_pending);
+    CHECK(h->next_ms == due + LMESH_SEND_RETRY_MS && h->trigger_at_ms == due + LMESH_SEND_RETRY_MS);
+
+    memset(&node_a.link.queue[0], 0, sizeof node_a.link.queue[0]);
+    node_a.now_ms = h->next_ms;
+    lmesh_hello_tick(&node_a);
+    const lmesh_txq_entry *e = &node_a.link.queue[0];
+    CHECK(e->used && e->owner == LMESH_OWNER_HELLO && e->frame.buf[LMESH_HEADER_LEN] == 0);
+    CHECK(e->frame.buf[LMESH_HEADER_LEN + 3] == (LMESH_HELLO_PERIODIC | LMESH_HELLO_TRIGGERED));
+    CHECK(node_a.nbr.hello_seq == 1 && r->retract_left == LMESH_RETRACT_REPEATS - 1);
+    CHECK(!h->trigger_pending && h->next_ms > node_a.now_ms + LMESH_SEND_RETRY_MS);
+}
+
 static int queued_hellos_to(const lmesh_node *node, lmesh_node_id to)
 {
     int c = 0;
@@ -573,6 +607,7 @@ int main(void)
     test_pagination();
     test_malformed();
     test_timing();
+    test_queue_full();
     test_probe();
     test_restart();
     test_seqno_bump();

@@ -54,6 +54,10 @@
 #ifndef LMESH_HELLO_MISS_LIMIT
 #define LMESH_HELLO_MISS_LIMIT 3
 #endif
+/* Delay before a HELLO or route request that found the transmit queue full is tried again. */
+#ifndef LMESH_SEND_RETRY_MS
+#define LMESH_SEND_RETRY_MS 1000
+#endif
 #ifndef LMESH_ETX_WINDOW
 #define LMESH_ETX_WINDOW 16
 #endif

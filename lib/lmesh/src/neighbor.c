@@ -422,7 +422,7 @@ static void probe_if_quiet(lmesh_node *node, lmesh_neighbor *n)
     }
     if (lmesh_time_reached(node->now_ms, n->probe_at_ms)) {
         bool sent = lmesh_hello_probe(node, n->id) == LMESH_OK;
-        n->probe_at_ms = node->now_ms + (sent ? (uint32_t)LMESH_HELLO_PERIOD_MS : (uint32_t)LMESH_TRIGGER_DELAY_MS);
+        n->probe_at_ms = node->now_ms + (sent ? (uint32_t)LMESH_HELLO_PERIOD_MS : (uint32_t)LMESH_SEND_RETRY_MS);
     }
     lmesh_wake_at(node, n->probe_at_ms);
 }
