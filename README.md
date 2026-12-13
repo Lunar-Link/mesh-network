@@ -161,7 +161,7 @@ pio run -e rylr999_l476 -t upload
 
 Message ids, the route sequence number and the duplicate windows survive resets and re-flashing; a full chip erase clears them. On connect the node prints a `boot` event and, with the RYLR999, a `radio` event with `"state":"ready"` once the module is configured; then the commands of SPEC.md Section 11 work from any serial terminal.
 
-**Authenticated frames.** The `rylr999_f446_cmac` and `lr1121_l476_cmac` environments tag frames with AES-CMAC instead of CRC-32. They need the network's own key in `include/network_key.h`, which git ignores, and stop with an error without it:
+**Authenticated frames.** The `rylr999_f446_cmac` and `lr1121_l476_cmac` environments tag frames with AES-CMAC instead of CRC-32. They need the network's own key in `include/network_key.h`, which git ignores, and stop with an error without it, with the key published in this repository, or with one that is not 16 bytes:
 
 ```
 python -c "import os; print('#define NETWORK_KEY {' + ', '.join(map(str, os.urandom(16))) + '}')" | Out-File -Encoding ascii include/network_key.h

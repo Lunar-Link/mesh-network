@@ -37,8 +37,8 @@ if(NOT LMESH_PROFILE STREQUAL "default")
         # [mcu_u073] in platformio.ini on the pcb-firmware branch; read them from there once it is merged.
         list(APPEND profile_defines LMESH_STORE_SIZE=32 LMESH_MAX_NEIGHBORS=12 LMESH_FWD_CACHE=32)
     elseif(LMESH_PROFILE STREQUAL "cmac")
-        # An all-zero key for the radio driver tests, which include node_config.h. Host programs never reach the air.
-        list(APPEND profile_defines LMESH_TAG_CMAC=1 "NETWORK_KEY={0}")
+        # A made-up key for the radio driver tests, which include node_config.h. Host programs never reach the air.
+        list(APPEND profile_defines LMESH_TAG_CMAC=1 "NETWORK_KEY={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16}")
     elseif(NOT LMESH_PROFILE STREQUAL "radio")
         message(FATAL_ERROR "unknown LMESH_PROFILE '${LMESH_PROFILE}'")
     endif()
@@ -134,15 +134,27 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     lmesh_warnings(test_rylr498)
     add_test(NAME test_rylr498 COMMAND test_rylr498)
 
-    # A CMAC firmware build must stop when it has only the published key. The header is copied out of include/ so that a
-    # local include/network_key.h does not hide the failure.
+    # A CMAC firmware build must stop without a key, with the published key and with one of the wrong length, and go
+    # through with a proper one. The headers are copied out of include/ so that a local network_key.h is not used.
     if(NOT MSVC)
-        configure_file(include/node_config.h ${CMAKE_CURRENT_BINARY_DIR}/no_key/node_config.h COPYONLY)
-        add_test(NAME cmac_refuses_published_key
-                 COMMAND ${CMAKE_C_COMPILER} -ULMESH_TAG_CMAC -DLMESH_TAG_CMAC=1 -fsyntax-only -x c
-                         -I${CMAKE_CURRENT_SOURCE_DIR}/lib/lmesh/include
-                         ${CMAKE_CURRENT_BINARY_DIR}/no_key/node_config.h)
-        set_tests_properties(cmac_refuses_published_key PROPERTIES PASS_REGULAR_EXPRESSION "needs its own network key")
+        set(key_dir ${CMAKE_CURRENT_BINARY_DIR}/no_key)
+        configure_file(include/node_config.h ${key_dir}/node_config.h COPYONLY)
+        configure_file(include/key_check.h ${key_dir}/key_check.h COPYONLY)
+        function(cmac_key_test name expect)
+            file(WRITE ${key_dir}/${name}.c "${ARGN}\n#include \"key_check.h\"\nvoid f(void);\nvoid f(void) { check_network_key(); }\n")
+            add_test(NAME ${name}
+                     COMMAND ${CMAKE_C_COMPILER} -std=c11 -Os -DLMESH_TAG_CMAC=1 -I${key_dir}
+                             -I${CMAKE_CURRENT_SOURCE_DIR}/lib/lmesh/include -c ${key_dir}/${name}.c
+                             -o ${key_dir}/${name}.o)
+            if(expect)
+                set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+            endif()
+        endfunction()
+        cmac_key_test(cmac_refuses_no_key "needs its own network key" "")
+        cmac_key_test(cmac_refuses_published_key "NETWORK_KEY is the key published with the source"
+                      "#define NETWORK_KEY {0x4c, 0x75, 0x6e, 0x61, 0x72, 0x2d, 0x4c, 0x69, 0x6e, 0x6b, 0x20, 0x62, 0x65, 0x6e, 0x63, 0x68}")
+        cmac_key_test(cmac_refuses_short_key "NETWORK_KEY must have 16 bytes" "#define NETWORK_KEY {1}")
+        cmac_key_test(cmac_accepts_own_key "" "#define NETWORK_KEY {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}")
     endif()
 
     add_test(NAME sim_smoke COMMAND lmesh_sim smoke 1)

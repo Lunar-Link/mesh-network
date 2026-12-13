@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "board.h"
+#include "key_check.h"
 #include "node_config.h"
 #include "radio.h"
 #include "storage.h"
@@ -89,6 +90,7 @@ void port_init(lmesh_port *port)
 void port_identity(lmesh_identity *ident)
 {
     static const uint8_t key[16] = NETWORK_KEY;
+    check_network_key();
     memset(ident, 0, sizeof *ident);
     ident->id = NODE_ID;
     ident->network_id = NETWORK_ID;
