@@ -75,6 +75,10 @@
 #ifndef LMESH_PHI_PAUSE_MS
 #define LMESH_PHI_PAUSE_MS 0
 #endif
+/* Ceiling on the learned silence limit, so a link that degrades step by step cannot stretch its own timeout. */
+#ifndef LMESH_PHI_MAX_SILENCE_MS
+#define LMESH_PHI_MAX_SILENCE_MS (9 * LMESH_HELLO_PERIOD_MS)
+#endif
 
 #ifndef LMESH_ROUTE_HOLD_MS
 #define LMESH_ROUTE_HOLD_MS 35000

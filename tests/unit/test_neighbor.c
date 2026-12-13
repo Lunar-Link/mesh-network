@@ -357,6 +357,30 @@ static void test_phi_liveness(void)
     CHECK(lmesh_neighbor_silence_limit_ms(n) == boot_limit);
 }
 
+/* Triggered HELLOs keep a neighbor up while its periodic ones are lost, so one interval can be longer than the limit
+ * itself. However long the intervals get, the limit stays at the ceiling. */
+static void test_silence_ceiling(void)
+{
+    setup(1);
+    uint8_t seq = 0;
+    lmesh_neighbor *n = lmesh_neighbor_touch(&node, 5, -70, 3);
+    lmesh_neighbor_hello_seen(&node, n, ++seq, true, 255);
+    lmesh_neighbor_hello_timing(&node, n, true);
+    for (uint32_t i = 1; i <= 2u * LMESH_PHI_WINDOW; i++) {
+        periodic_hello(n, &seq, (i % 2 ? 1u : i) * (uint32_t)LMESH_HELLO_PERIOD_MS);
+        CHECK(lmesh_neighbor_silence_limit_ms(n) <= LMESH_PHI_MAX_SILENCE_MS);
+    }
+    CHECK(lmesh_neighbor_silence_limit_ms(n) == LMESH_PHI_MAX_SILENCE_MS);
+
+    uint32_t t = node.now_ms;
+    node.now_ms = t + LMESH_PHI_MAX_SILENCE_MS - 1u;
+    lmesh_neighbor_tick(&node);
+    CHECK(n->up);
+    node.now_ms = t + LMESH_PHI_MAX_SILENCE_MS;
+    lmesh_neighbor_tick(&node);
+    CHECK(!n->up);
+}
+
 int main(void)
 {
     test_etx_arithmetic();
@@ -366,6 +390,7 @@ int main(void)
     test_table_full();
     test_phi_math();
     test_phi_liveness();
+    test_silence_ceiling();
     printf("%s (%d checks)\n", failures ? "FAILED" : "ok", checks);
     return failures ? 1 : 0;
 }

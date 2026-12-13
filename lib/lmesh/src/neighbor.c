@@ -37,6 +37,8 @@ _Static_assert(LMESH_PHI_WINDOW >= 2 && LMESH_PHI_WINDOW <= 255, "phi window cou
 _Static_assert(LMESH_PHI_THRESHOLD > 30 && LMESH_PHI_THRESHOLD < PHI100_MAX,
                "phi threshold, in hundredths, must lie above phi at the mean and below phi at 16 deviations");
 _Static_assert(LMESH_PHI_MIN_SD_MS > 0, "the deviation floor must be positive");
+_Static_assert(LMESH_PHI_MAX_SILENCE_MS >= 2 * LMESH_HELLO_PERIOD_MS,
+               "the silence ceiling must outlast at least one lost HELLO");
 
 /* 1000 log10(1 + exp(-k/4)), k = 0..32. */
 static const uint16_t phi_tail1000[33] = {301, 250, 206, 168, 136, 109, 87, 70, 55, 44, 34, 27, 21, 17, 13, 10, 8,
@@ -138,7 +140,8 @@ uint16_t lmesh_phi100(uint32_t elapsed_ms, uint32_t mean_ms, uint32_t sd_ms)
 static uint32_t phi_limit(uint32_t mean_ms, uint32_t sd_ms)
 {
     uint64_t margin = ((uint64_t)phi_threshold_y() * sd_ms + PHI_ONE - 1u) / PHI_ONE;
-    return mean_ms + (uint32_t)LMESH_PHI_PAUSE_MS + (uint32_t)margin;
+    uint64_t limit = (uint64_t)mean_ms + (uint32_t)LMESH_PHI_PAUSE_MS + margin;
+    return limit > (uint32_t)LMESH_PHI_MAX_SILENCE_MS ? (uint32_t)LMESH_PHI_MAX_SILENCE_MS : (uint32_t)limit;
 }
 
 static void phi_refresh(lmesh_neighbor *n)
