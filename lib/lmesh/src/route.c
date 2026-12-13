@@ -11,6 +11,8 @@
 #define METRIC_MAX_FINITE 254u
 #define SWITCH_EVALUATIONS 2u
 
+_Static_assert(LMESH_SEND_RETRY_MS <= LMESH_ROUTE_REQ_GAP_MS, "a retried request must not wait longer than the gap");
+
 static size_t slot_of(const lmesh_node *node, const lmesh_route *r)
 {
     return (size_t)(r - node->route.table);
@@ -126,6 +128,8 @@ static void emit_route(lmesh_node *node, lmesh_event_type type, const lmesh_rout
     lmesh_emit(node, &ev);
 }
 
+/* Floods a request for a newer sequence number, at most one per gap. One that found the transmit queue full does not
+ * count against the gap: the route tick tries again shortly. */
 static void maybe_request(lmesh_node *node, lmesh_route *r)
 {
     if (!r->fd_valid || !lmesh_time_reached(node->now_ms, r->last_req_ms + LMESH_ROUTE_REQ_GAP_MS)) {
@@ -133,8 +137,13 @@ static void maybe_request(lmesh_node *node, lmesh_route *r)
     }
     uint8_t body[LMESH_ROUTE_REQ_BODY_LEN];
     lmesh_route_request_body(r, body);
-    r->last_req_ms = node->now_ms;
-    (void)lmesh_flood_originate(node, LMESH_FT_ROUTE_REQ, body, sizeof body);
+    r->req_waiting = lmesh_flood_originate(node, LMESH_FT_ROUTE_REQ, body, sizeof body) != LMESH_OK;
+    if (r->req_waiting) {
+        r->last_req_ms = node->now_ms + LMESH_SEND_RETRY_MS - LMESH_ROUTE_REQ_GAP_MS;
+        lmesh_wake_at(node, node->now_ms + LMESH_SEND_RETRY_MS);
+    } else {
+        r->last_req_ms = node->now_ms;
+    }
 }
 
 static void select_route(lmesh_node *node, lmesh_route *r)
@@ -214,6 +223,7 @@ static void select_route(lmesh_node *node, lmesh_route *r)
     r->seqno = a->seqno;
     r->refreshed_ms = a->rx_ms;
     r->retract_left = 0;
+    r->req_waiting = false;
     lower_fd(r);
 
     if (changed) {
@@ -360,6 +370,12 @@ void lmesh_route_tick(lmesh_node *node)
         }
         if (lmesh_time_reached(node->now_ms, r->last_req_ms + LMESH_ROUTE_REQ_GAP_MS)) {
             r->last_req_ms = node->now_ms - LMESH_ROUTE_REQ_GAP_MS;
+            if (r->req_waiting) {
+                r->req_waiting = false;
+                affected[s] = true;
+            }
+        } else if (r->req_waiting) {
+            lmesh_wake_at(node, r->last_req_ms + LMESH_ROUTE_REQ_GAP_MS);
         }
         if (affected[s]) {
             select_route(node, r);

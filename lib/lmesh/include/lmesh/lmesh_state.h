@@ -112,6 +112,7 @@ typedef struct lmesh_hello_state {
 typedef struct lmesh_route {
     bool used;
     bool fd_valid;
+    bool req_waiting;
     lmesh_node_id dest;
     lmesh_node_id next_hop;
     uint8_t metric8;

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "hello.h"
+#include "link.h"
 #include "neighbor.h"
 #include "route.h"
 
@@ -353,6 +354,47 @@ static void test_hold_follows_neighbor(void)
     CHECK(lmesh_route_next_hop(&node, 2) == LMESH_ID_NONE && lmesh_route_next_hop(&node, 3) == LMESH_ID_NONE);
 }
 
+static int queued_requests(void)
+{
+    int c = 0;
+    for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+        const lmesh_txq_entry *e = &node.link.queue[i];
+        c += e->used && (e->frame.buf[0] & 0x0Fu) == LMESH_FT_ROUTE_REQ;
+    }
+    return c;
+}
+
+/* A route request that finds the transmit queue full does not use up its turn. */
+static void test_request_queue_full(void)
+{
+    static const uint8_t filler[1] = {0};
+    setup(1);
+    lmesh_neighbor *n2 = usable(2, 8);
+    lmesh_neighbor *n3 = usable(3, 8);
+    lmesh_route_update(&node, n2, 9, 5, 16);
+    lmesh_route_update(&node, n3, 9, 5, 30);
+    for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+        CHECK(lmesh_link_send(&node, LMESH_FT_STATUS, LMESH_ID_ALL, filler, sizeof filler, LMESH_PRIO_ROUTINE, 0, false,
+                              LMESH_OWNER_FLOOD, 0) == LMESH_OK);
+    }
+    lmesh_route_update(&node, n2, 9, 5, LMESH_METRIC_INF);
+    CHECK(lmesh_route_next_hop(&node, 9) == LMESH_ID_NONE && queued_requests() == 0);
+
+    uint32_t t = node.now_ms;
+    memset(&node.link.queue[0], 0, sizeof node.link.queue[0]);
+    node.now_ms = t + LMESH_SEND_RETRY_MS - 1u;
+    node.next_wake_ms = node.now_ms + 1000000u;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 0 && node.next_wake_ms == t + LMESH_SEND_RETRY_MS);
+    node.now_ms = t + LMESH_SEND_RETRY_MS;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 1);
+    memset(&node.link.queue[0], 0, sizeof node.link.queue[0]);
+    node.now_ms += LMESH_ROUTE_REQ_GAP_MS;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 0);
+}
+
 static void test_own_seqno(void)
 {
     seqno_stored = true;
@@ -413,6 +455,7 @@ int main(void)
     test_neighbor_down_retraction();
     test_expiry();
     test_hold_follows_neighbor();
+    test_request_queue_full();
     test_own_seqno();
     printf("%s (%d checks)\n", failures ? "FAILED" : "ok", checks);
     return failures ? 1 : 0;

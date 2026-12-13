@@ -324,7 +324,7 @@ When a node loses its selected route to D and every advertisement it holds for D
 | 3 | 1 | Destination D |
 | 4 | 2 | Requested sequence number: the feasibility distance's number plus one |
 
-D, on receiving a request for a number newer than its own, adopts the requested number and sends a triggered HELLO. The new number propagates and makes the surviving routes feasible. Requests for the same destination are rate-limited to one per `LMESH_ROUTE_REQ_GAP_MS` (default 5 s), and a request for a number D has already passed is ignored. Requests are flooded with the `LMESH_ROUTE_REQ_HOPS` limit (Section 6.4). Nodes other than D forward the request only through the flood mechanism; no node answers for another.
+D, on receiving a request for a number newer than its own, adopts the requested number and sends a triggered HELLO. The new number propagates and makes the surviving routes feasible. Requests for the same destination are rate-limited to one per `LMESH_ROUTE_REQ_GAP_MS` (default 5 s), a request that found the transmit queue full is tried again after `LMESH_SEND_RETRY_MS`, and a request for a number D has already passed is ignored. Requests are flooded with the `LMESH_ROUTE_REQ_HOPS` limit (Section 6.4). Nodes other than D forward the request only through the flood mechanism; no node answers for another.
 
 Without this mechanism a node could remain stuck after a failure even though a path exists. It is small and it completes the loop-avoidance argument, so it is part of the baseline, not a stretch item.
 
