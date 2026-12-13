@@ -129,11 +129,16 @@ static void emit_route(lmesh_node *node, lmesh_event_type type, const lmesh_rout
 }
 
 /* Floods a request for a newer sequence number, at most one per gap. The flood can be lost on any hop, so the route tick
- * repeats it after 1, 2, 4... gaps, at most a HELLO period apart, until a feasible route is back or no neighbor offers
- * one at all. A request that found the transmit queue full was not sent and is tried again shortly. */
+ * repeats it after 1, 2, 4... gaps, at most a HELLO period, until a feasible route is back or no neighbor offers one at
+ * all. HELLOs that arrive in between do not shorten the wait, and up to a quarter is added at random so that
+ * destinations lost together do not stay in step. A request that found the transmit queue full was not sent and is
+ * tried again shortly. */
 static void maybe_request(lmesh_node *node, lmesh_route *r)
 {
     if (!r->fd_valid || !lmesh_time_reached(node->now_ms, r->last_req_ms + LMESH_ROUTE_REQ_GAP_MS)) {
+        return;
+    }
+    if (r->req_waiting && !lmesh_time_reached(node->now_ms, r->req_retry_ms)) {
         return;
     }
     uint8_t body[LMESH_ROUTE_REQ_BODY_LEN];
@@ -146,6 +151,7 @@ static void maybe_request(lmesh_node *node, lmesh_route *r)
         } else {
             r->req_repeats++;
         }
+        wait += lmesh_rand_range(node, 0, wait / 4u);
         r->last_req_ms = node->now_ms;
     } else {
         r->last_req_ms = node->now_ms + LMESH_SEND_RETRY_MS - LMESH_ROUTE_REQ_GAP_MS;
