@@ -1637,8 +1637,13 @@ static void scen_s14(sim_run *r)
 /* S15: HELLO liveness on lossy links. A line of four nodes with S15_LOSS_PCT loss each way and no data traffic, so
  * every neighbor-down comes from the liveness detector alone. Over S15_RUN_MS every down is false, and so is every route
  * loss; then the end node is killed and the time until its neighbor declares it down is measured. Times follow the HELLO
- * period, so the run means the same with the boards' timers. */
+ * period, so the run means the same with the boards' timers. S15_MESH puts all nodes in range of each other. */
+#ifndef S15_NODES
 #define S15_NODES 4
+#endif
+#ifndef S15_MESH
+#define S15_MESH 0
+#endif
 #ifndef S15_LOSS_PCT
 #define S15_LOSS_PCT 30u
 #endif
@@ -1657,7 +1662,11 @@ static uint32_t s15_events(const sim_run *r, lmesh_event_type type)
 static void scen_s15(sim_run *r)
 {
     sim_topo t;
-    topo_line(&t, S15_NODES);
+    if (S15_MESH) {
+        topo_mesh(&t, S15_NODES);
+    } else {
+        topo_line(&t, S15_NODES);
+    }
     build(r, &t);
     topo_apply(&r->net, &t, S15_LOSS_PCT);
 

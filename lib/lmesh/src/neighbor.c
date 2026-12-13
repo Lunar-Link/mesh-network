@@ -181,6 +181,7 @@ static void phi_reset(const lmesh_node *node, lmesh_neighbor *n)
 void lmesh_neighbor_init(lmesh_node *node)
 {
     node->nbr.phi_y_q10 = phi_threshold_y();
+    node->nbr.next_probe_ms = node->now_ms;
 }
 
 static void emit_neighbor(lmesh_node *node, lmesh_event_type type, const lmesh_neighbor *n)
@@ -414,17 +415,40 @@ void lmesh_neighbor_link_result(lmesh_node *node, lmesh_node_id id, bool ok)
 }
 
 /* Asks a neighbor that has gone quiet for a HELLO before the silence limit runs out. On a lossy link most long silences
- * are runs of lost HELLOs, and one answer clears them; a dead neighbor does not answer, so the limit still holds for it. */
-static void probe_if_quiet(lmesh_node *node, lmesh_neighbor *n)
+ * are runs of lost HELLOs, and one answer clears them; a dead neighbor does not answer, so the limit still holds for it.
+ * Probes leave at least LMESH_PROBE_GAP_MS apart, so a node that many neighbors went quiet for (a dense lossy mesh, a
+ * deaf receiver) does not spend its queue and airtime on them. The neighbor whose turn is longest overdue goes first;
+ * going by silence would give every turn to one that is dead. */
+static void probe_one(lmesh_node *node)
 {
     if (LMESH_PROBE_AFTER_MS == 0) {
         return;
     }
-    if (lmesh_time_reached(node->now_ms, n->probe_at_ms)) {
-        bool sent = lmesh_hello_probe(node, n->id) == LMESH_OK;
-        n->probe_at_ms = node->now_ms + (sent ? (uint32_t)LMESH_HELLO_PERIOD_MS : (uint32_t)LMESH_SEND_RETRY_MS);
+    lmesh_neighbor *next = NULL;
+    for (size_t i = 0; i < LMESH_MAX_NEIGHBORS; i++) {
+        lmesh_neighbor *n = &node->nbr.table[i];
+        if (!n->used || !n->up) {
+            continue;
+        }
+        if (!lmesh_time_reached(node->now_ms, n->probe_at_ms)) {
+            lmesh_wake_at(node, n->probe_at_ms);
+        } else if (!next || (int32_t)(n->probe_at_ms - next->probe_at_ms) < 0) {
+            next = n;
+        }
     }
-    lmesh_wake_at(node, n->probe_at_ms);
+    if (lmesh_time_reached(node->now_ms, node->nbr.next_probe_ms)) {
+        node->nbr.next_probe_ms = node->now_ms;
+        if (next) {
+            bool sent = lmesh_hello_probe(node, next->id) == LMESH_OK;
+            node->nbr.next_probe_ms += sent ? (uint32_t)LMESH_PROBE_GAP_MS : (uint32_t)LMESH_SEND_RETRY_MS;
+            if (sent) {
+                next->probe_at_ms = node->now_ms + (uint32_t)LMESH_HELLO_PERIOD_MS;
+            }
+        }
+    }
+    if (next) {
+        lmesh_wake_at(node, node->nbr.next_probe_ms);
+    }
 }
 
 void lmesh_neighbor_tick(lmesh_node *node)
@@ -439,9 +463,9 @@ void lmesh_neighbor_tick(lmesh_node *node)
             declare_down(node, n);
         } else {
             lmesh_wake_at(node, deadline);
-            probe_if_quiet(node, n);
         }
     }
+    probe_one(node);
 }
 
 uint8_t lmesh_neighbor_etx8(const lmesh_neighbor *n)

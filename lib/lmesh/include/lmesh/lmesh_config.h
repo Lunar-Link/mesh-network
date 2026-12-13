@@ -88,6 +88,10 @@
 #ifndef LMESH_PROBE_AFTER_MS
 #define LMESH_PROBE_AFTER_MS (LMESH_HELLO_PERIOD_MS * 5 / 2)
 #endif
+/* Least time between a node's probes, whichever neighbors they go to. Each is a full HELLO and costs another in reply. */
+#ifndef LMESH_PROBE_GAP_MS
+#define LMESH_PROBE_GAP_MS LMESH_HELLO_PERIOD_MS
+#endif
 
 #ifndef LMESH_ROUTE_HOLD_MS
 #define LMESH_ROUTE_HOLD_MS 35000

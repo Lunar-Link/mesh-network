@@ -15,6 +15,7 @@ void topo_clear(sim_topo *t, int n);
 void topo_edge(sim_topo *t, int a, int b);
 int topo_edge_count(const sim_topo *t);
 void topo_line(sim_topo *t, int n);
+void topo_mesh(sim_topo *t, int n); /* every node in range of every other */
 void topo_diamond(sim_topo *t);
 void topo_ring(sim_topo *t, int n);
 void topo_random(sim_topo *t, int n, int extra, sim_net *net);

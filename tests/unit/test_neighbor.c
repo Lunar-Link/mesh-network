@@ -389,6 +389,38 @@ static void test_silence_ceiling(void)
     CHECK(!n->up);
 }
 
+/* However many neighbors go quiet at once, probes leave one per gap, each to the next neighbor in turn, and do not pile up
+ * in the transmit queue of a node whose receiver is deaf. */
+static void test_probe_cap(void)
+{
+    setup(1);
+    uint32_t t = node.now_ms;
+    for (int i = 0; i < LMESH_MAX_NEIGHBORS; i++) {
+        node.now_ms = t + (uint32_t)(LMESH_MAX_NEIGHBORS - i);
+        lmesh_neighbor *n = lmesh_neighbor_touch(&node, (lmesh_node_id)(2 + i), -70, 3);
+        lmesh_neighbor_hello_seen(&node, n, 1, true, 255);
+    }
+    memset(&node.link.queue, 0, sizeof node.link.queue);
+    int sent = 0;
+    int last_to = 2 + LMESH_MAX_NEIGHBORS;
+    uint32_t start = t + (uint32_t)LMESH_MAX_NEIGHBORS + LMESH_PROBE_AFTER_MS;
+    for (node.now_ms = start; node.now_ms <= start + LMESH_HELLO_PERIOD_MS; node.now_ms += LMESH_HELLO_PERIOD_MS / 20u) {
+        lmesh_neighbor_tick(&node);
+        int queued = 0;
+        for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+            if (node.link.queue[i].used) {
+                queued++;
+                CHECK(node.link.queue[i].frame.buf[3] == last_to - 1);
+                last_to--;
+            }
+        }
+        CHECK(queued <= 1);
+        sent += queued;
+        memset(&node.link.queue, 0, sizeof node.link.queue);
+    }
+    CHECK(sent == LMESH_HELLO_PERIOD_MS / LMESH_PROBE_GAP_MS + 1);
+}
+
 int main(void)
 {
     test_etx_arithmetic();
@@ -399,6 +431,7 @@ int main(void)
     test_phi_math();
     test_phi_liveness();
     test_silence_ceiling();
+    test_probe_cap();
     printf("%s (%d checks)\n", failures ? "FAILED" : "ok", checks);
     return failures ? 1 : 0;
 }

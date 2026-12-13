@@ -97,6 +97,7 @@ typedef struct lmesh_neighbor {
 typedef struct lmesh_neighbor_state {
     lmesh_neighbor table[LMESH_MAX_NEIGHBORS];
     int32_t phi_y_q10;
+    uint32_t next_probe_ms;
     uint8_t hello_seq;
 } lmesh_neighbor_state;
 
