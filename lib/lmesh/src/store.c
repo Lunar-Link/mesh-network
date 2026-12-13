@@ -184,7 +184,9 @@ static lmesh_record *pick_nearest(lmesh_node *node, uint8_t role, lmesh_prio lo,
     return best;
 }
 
-static lmesh_record *pick_victim(lmesh_node *node, lmesh_prio arriving)
+/* A message this node submits is refused rather than evicting one of equal or higher priority that it has already sent:
+ * that one may be lost further on, and only its shadow can send it again. Urgent submits are exempt. */
+static lmesh_record *pick_victim(lmesh_node *node, lmesh_prio arriving, uint8_t role)
 {
     lmesh_record *v = pick_nearest(node, LMESH_ROLE_RELAY, LMESH_PRIO_ROUTINE, LMESH_PRIO_ROUTINE);
     if (!v) {
@@ -192,6 +194,9 @@ static lmesh_record *pick_victim(lmesh_node *node, lmesh_prio arriving)
     }
     if (!v) {
         lmesh_prio lo = arriving == LMESH_PRIO_URGENT ? LMESH_PRIO_URGENT : LMESH_PRIO_NORMAL;
+        if (role == LMESH_ROLE_ORIGIN_COPY && arriving != LMESH_PRIO_URGENT) {
+            lo = (lmesh_prio)(arriving + 1);
+        }
         v = pick_nearest(node, LMESH_ROLE_ORIGIN_SHADOW, lo, LMESH_PRIO_ROUTINE);
     }
     for (int p = LMESH_PRIO_ROUTINE; !v && p > (int)arriving; p--) {
@@ -228,7 +233,7 @@ lmesh_record *lmesh_store_alloc(lmesh_node *node, lmesh_prio arriving, uint8_t r
         slot = oldest_history;
     }
     if (!slot) {
-        slot = pick_victim(node, arriving);
+        slot = pick_victim(node, arriving, role);
         if (!slot) {
             return NULL;
         }

@@ -349,6 +349,28 @@ static void test_urgent_protected(void)
     CHECK(r != NULL && node.stats.evicted == 1);
 }
 
+/* A new message of this node's own does not push out one already sent and not yet confirmed: the caller is told instead.
+ * Urgent messages, and messages relayed for others, still may. */
+static void test_submit_keeps_shadows(void)
+{
+    clock_ms = 10000;
+    boot(false);
+    for (int i = 0; i < LMESH_STORE_SIZE - 1; i++) {
+        CHECK(put(LMESH_ROLE_ORIGIN_SHADOW, LMESH_PRIO_NORMAL, 50, 7, (uint16_t)(1 + i)) != NULL);
+    }
+    lmesh_record *routine = put(LMESH_ROLE_ORIGIN_SHADOW, LMESH_PRIO_ROUTINE, 90, 7, 500);
+    event_count = 0;
+    CHECK(lmesh_store_alloc(&node, LMESH_PRIO_ROUTINE, LMESH_ROLE_ORIGIN_COPY) == NULL);
+    CHECK(event_count == 0 && node.stats.evicted == 0);
+    CHECK(lmesh_store_alloc(&node, LMESH_PRIO_NORMAL, LMESH_ROLE_ORIGIN_COPY) == routine);
+    set_prio(routine, LMESH_PRIO_NORMAL);
+    CHECK(lmesh_store_alloc(&node, LMESH_PRIO_NORMAL, LMESH_ROLE_ORIGIN_COPY) == NULL);
+    CHECK(node.stats.evicted == 1);
+    CHECK(lmesh_store_alloc(&node, LMESH_PRIO_NORMAL, LMESH_ROLE_RELAY) != NULL);
+    CHECK(lmesh_store_alloc(&node, LMESH_PRIO_URGENT, LMESH_ROLE_ORIGIN_COPY) != NULL);
+    CHECK(node.stats.evicted == 3);
+}
+
 static void test_remaining(void)
 {
     clock_ms = 1000;
@@ -489,6 +511,7 @@ int main(void)
     test_crc();
     test_alloc_free_and_history();
     test_eviction_order();
+    test_submit_keeps_shadows();
     test_urgent_protected();
     test_remaining();
     test_expiry();

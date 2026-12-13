@@ -394,7 +394,7 @@ At the origin:
 
 ### 9.7 Eviction
 
-When a message must be stored and the store is full, the node evicts in this order: the `RELAY` record of `ROUTINE` priority nearest to expiry, then `NORMAL`, then `ORIGIN_SHADOW` records nearest expiry, then `ORIGIN_COPY` records of lower priority than the arrival. An `URGENT` record is never evicted for a non-urgent arrival. If nothing is evictable the arrival is refused. Evicting an origin record sets its state to Failed. Evictions are counted and reported in status.
+When a message must be stored and the store is full, the node evicts in this order: the `RELAY` record of `ROUTINE` priority nearest to expiry, then `NORMAL`, then `ORIGIN_SHADOW` records nearest expiry, then `ORIGIN_COPY` records of lower priority than the arrival. An `URGENT` record is never evicted for a non-urgent arrival. A non-urgent message submitted at this node evicts only shadows of lower priority than its own: a message already sent may still be lost further on, and its shadow is the only copy that can be sent again, so the new one is refused and the application told. If nothing is evictable the arrival is refused. Evicting an origin record sets its state to Failed. Evictions are counted and reported in status.
 
 ### 9.8 Priority without starvation (M7)
 
