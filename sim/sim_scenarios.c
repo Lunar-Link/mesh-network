@@ -1623,20 +1623,21 @@ static void scen_s14(sim_run *r)
 }
 
 /* S15: HELLO liveness on lossy links. A line of four nodes with S15_LOSS_PCT loss each way and no data traffic, so
- * every neighbor-down comes from the liveness detector alone. Over S15_RUN_MS every down is false; then the end node
- * is killed and the time until its neighbor declares it down is measured. */
+ * every neighbor-down comes from the liveness detector alone. Over S15_RUN_MS every down is false, and so is every route
+ * loss; then the end node is killed and the time until its neighbor declares it down is measured. Times follow the HELLO
+ * period, so the run means the same with the boards' timers. */
 #define S15_NODES 4
 #ifndef S15_LOSS_PCT
 #define S15_LOSS_PCT 30u
 #endif
-#define S15_RUN_MS 7200000u
-#define S15_DETECT_BOUND_MS 180000u
+#define S15_RUN_MS (720u * (uint32_t)LMESH_HELLO_PERIOD_MS)
+#define S15_DETECT_BOUND_MS ((uint32_t)LMESH_PHI_MAX_SILENCE_MS + SAMPLE_MS)
 
-static uint32_t neighbor_downs(const sim_run *r)
+static uint32_t s15_events(const sim_run *r, lmesh_event_type type)
 {
     uint32_t c = 0;
     for (int i = 0; i < S15_NODES; i++) {
-        c += r->obs.events[i][LMESH_EV_NEIGHBOR_DOWN];
+        c += r->obs.events[i][type];
     }
     return c;
 }
@@ -1662,12 +1663,14 @@ static void scen_s15(sim_run *r)
     }
     metric_set(&r->m, M_DISCOVERY_MS, r->net.now_ms);
 
-    uint32_t downs0 = neighbor_downs(r);
+    uint32_t downs0 = s15_events(r, LMESH_EV_NEIGHBOR_DOWN);
+    uint32_t lost0 = s15_events(r, LMESH_EV_ROUTE_LOST);
     uint32_t t0 = r->net.now_ms;
     while (r->net.now_ms - t0 < S15_RUN_MS) {
         sim_step(&r->net, SAMPLE_MS);
     }
-    metric_set(&r->m, M_FALSE_DOWNS, neighbor_downs(r) - downs0);
+    metric_set(&r->m, M_FALSE_DOWNS, s15_events(r, LMESH_EV_NEIGHBOR_DOWN) - downs0);
+    metric_set(&r->m, M_ROUTE_LOST_EVENTS, s15_events(r, LMESH_EV_ROUTE_LOST) - lost0);
 
     const int victim = S15_NODES - 1;
     const int watcher = S15_NODES - 2;
