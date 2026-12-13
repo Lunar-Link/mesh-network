@@ -389,8 +389,35 @@ static void test_request_queue_full(void)
     node.now_ms = t + LMESH_SEND_RETRY_MS;
     lmesh_route_tick(&node);
     CHECK(queued_requests() == 1);
-    memset(&node.link.queue[0], 0, sizeof node.link.queue[0]);
-    node.now_ms += LMESH_ROUTE_REQ_GAP_MS;
+}
+
+/* A request is one flood and can be lost, so it is repeated, at growing gaps, for as long as only infeasible routes
+ * are left, and stops when a route is back. */
+static void test_request_repeats(void)
+{
+    setup(1);
+    lmesh_neighbor *n2 = usable(2, 8);
+    lmesh_route_update(&node, n2, 9, 5, 16);
+    lmesh_route_update(&node, n2, 9, 5, 40);
+    CHECK(lmesh_route_next_hop(&node, 9) == LMESH_ID_NONE && queued_requests() == 1);
+
+    uint32_t gap = LMESH_ROUTE_REQ_GAP_MS;
+    for (int k = 0; k < 3; k++) {
+        memset(&node.link.queue, 0, sizeof node.link.queue);
+        node.now_ms += gap - 1u;
+        node.next_wake_ms = node.now_ms + 1000000u;
+        lmesh_route_tick(&node);
+        CHECK(queued_requests() == 0 && node.next_wake_ms == node.now_ms + 1u);
+        node.now_ms++;
+        lmesh_route_tick(&node);
+        CHECK(queued_requests() == 1);
+        gap = 2u * gap < LMESH_HELLO_PERIOD_MS ? 2u * gap : LMESH_HELLO_PERIOD_MS;
+    }
+
+    memset(&node.link.queue, 0, sizeof node.link.queue);
+    lmesh_route_update(&node, n2, 9, 6, 40);
+    CHECK(lmesh_route_next_hop(&node, 9) == 2);
+    node.now_ms += gap;
     lmesh_route_tick(&node);
     CHECK(queued_requests() == 0);
 }
@@ -456,6 +483,7 @@ int main(void)
     test_expiry();
     test_hold_follows_neighbor();
     test_request_queue_full();
+    test_request_repeats();
     test_own_seqno();
     printf("%s (%d checks)\n", failures ? "FAILED" : "ok", checks);
     return failures ? 1 : 0;

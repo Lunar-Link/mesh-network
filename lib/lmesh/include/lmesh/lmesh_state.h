@@ -113,6 +113,8 @@ typedef struct lmesh_route {
     bool used;
     bool fd_valid;
     bool req_waiting;
+    uint8_t req_repeats;
+    uint32_t req_retry_ms;
     lmesh_node_id dest;
     lmesh_node_id next_hop;
     uint8_t metric8;
