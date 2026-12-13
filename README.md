@@ -134,6 +134,8 @@ A link table for another route plan or placement comes from `terrain-sims` (`pyt
 
 The browser interface for a node is in `interface/`; `python interface/serve.py --sim` runs it against `lmesh_console`.
 
+`-DLMESH_PROFILE=<name>` on the first command builds the library, simulator and tests with a board's settings: `radio` (the radio environments' timers), `f103` and `u073` (the same timers with that board's table sizes), `cmac` (the same timers with AES-CMAC tags) or `default`. Use a build folder per profile. Scenario times that wait for routing follow the HELLO period and offered loads follow the store size; CI runs all five.
+
 CTest runs the unit tests, seed 1 of every scenario, 20-seed sweeps of S3, S6, S9, S11 and S15, and the terrain run on plan 0 (seed 1, and 10 seeds with model error). The build defaults to Release; a sweep of 200 seeds takes seconds.
 
 The board firmware builds with PlatformIO (the VS Code extension, or `pio` from its core) for a Nucleo-F446RE, a Nucleo-L476RG or a Blue Pill (STM32F103C8). The two Nucleo-64 boards take the same wiring; the Blue Pill has its own pin map and smaller tables (see below). Environments are named `<radio>_<chip>`, with chip `f446`, `l476` or `f103`. The radios are `rylr999` (`rylr999_f446` is the default), `lr1121` (the 433 MHz design radio), `rylr498` (a 433 MHz AT-command module) and `none` (no radio).

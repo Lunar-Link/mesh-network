@@ -9,6 +9,42 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+# LMESH_PROFILE builds the library, simulator and tests with the settings one kind of board ships with:
+#   default  the values in lmesh_config.h
+#   radio    the radio environments' mesh timers, full tables (F446, L476)
+#   f103     the same timers with the Blue Pill tables
+#   u073     the same timers with the STM32U073 node board tables
+#   cmac     the same timers with AES-CMAC frame tags
+# The timers and the Blue Pill tables are read from platformio.ini, so the tests follow the firmware.
+set(LMESH_PROFILE default CACHE STRING "default, radio, f103, u073 or cmac")
+set_property(CACHE LMESH_PROFILE PROPERTY STRINGS default radio f103 u073 cmac)
+function(lmesh_ini_defines out key)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/platformio.ini)
+    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/platformio.ini ini)
+    string(REGEX MATCH "\n${key} = -D[^\n]*(\n  [^\n]*)*" entry "${ini}")
+    string(REGEX MATCHALL "LMESH_[A-Z0-9_]+=[0-9]+" defines "${entry}")
+    if(NOT defines)
+        message(FATAL_ERROR "no LMESH_ settings found for '${key}' in platformio.ini")
+    endif()
+    set(${out} ${defines} PARENT_SCOPE)
+endfunction()
+if(NOT LMESH_PROFILE STREQUAL "default")
+    lmesh_ini_defines(profile_defines timers)
+    if(LMESH_PROFILE STREQUAL "f103")
+        lmesh_ini_defines(tables custom_mcu_flags)
+        list(APPEND profile_defines ${tables})
+    elseif(LMESH_PROFILE STREQUAL "u073")
+        # [mcu_u073] in platformio.ini on the pcb-firmware branch; read them from there once it is merged.
+        list(APPEND profile_defines LMESH_STORE_SIZE=32 LMESH_MAX_NEIGHBORS=12 LMESH_FWD_CACHE=32)
+    elseif(LMESH_PROFILE STREQUAL "cmac")
+        list(APPEND profile_defines LMESH_TAG_CMAC=1)
+    elseif(NOT LMESH_PROFILE STREQUAL "radio")
+        message(FATAL_ERROR "unknown LMESH_PROFILE '${LMESH_PROFILE}'")
+    endif()
+    add_compile_definitions(${profile_defines})
+endif()
+message(STATUS "lmesh profile ${LMESH_PROFILE}: ${profile_defines}")
+
 add_library(lmesh STATIC
     lib/lmesh/src/aes.c
     lib/lmesh/src/frame.c

@@ -9,11 +9,12 @@ on:
 
 jobs:
   host-tests:
-    name: Host tests (${{ matrix.os }})
+    name: Host tests (${{ matrix.os }}, ${{ matrix.profile }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        profile: [default, radio, f103, u073, cmac]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +25,7 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja
       - name: Configure
-        run: cmake -S . -B build -G Ninja
+        run: cmake -S . -B build -G Ninja -DLMESH_PROFILE=${{ matrix.profile }}
       - name: Build
         run: cmake --build build
       - name: Test

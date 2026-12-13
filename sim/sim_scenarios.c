@@ -10,12 +10,14 @@
 #define FIRST_ROUTE_BOUND_MS (3u * HELLO_MAX_MS)
 #define REROUTE_BOUND_MS ((uint32_t)LMESH_ROUTE_HOLD_MS + 2u * HELLO_MAX_MS)
 #define STALE_BOUND_MS ((uint32_t)LMESH_NODE_STALE_MS + LMESH_STATUS_PERIOD_MS + LMESH_STATUS_JITTER_MS)
-#define ROUTING_RUN_MS 400000u
-#define PRE_FAILURE_MS 240000u
-#define POST_FAILURE_MS 240000u
+/* Runs that wait for routing to settle are counted in HELLO periods, so they mean the same with the boards' timers. */
+#define PERIODS(n) ((n) * (uint32_t)LMESH_HELLO_PERIOD_MS)
+#define ROUTING_RUN_MS PERIODS(40u)
+#define PRE_FAILURE_MS PERIODS(24u)
+#define POST_FAILURE_MS PERIODS(24u)
 #define STATUS_RUN_MS 600000u
-#define SETTLE_MS 150000u
-#define SETTLE_CAP_MS 300000u
+#define SETTLE_MS PERIODS(15u)
+#define SETTLE_CAP_MS PERIODS(30u)
 #define NETWORK_ID 1u
 
 static sim_run *cur;
@@ -617,16 +619,21 @@ static void scen_s13(sim_run *r)
 #define ID_D 4u
 #define S7_RUN_MS 120000u
 #define S8_RUN_MS 600000u
-#define S9_MESSAGES 100u
+/* Offered loads follow the store: 100 messages and 32 waiting at the default 64 records. The checks on delivery, order
+ * and duplicates are the same for every size. S9 overloads the default store, and a message evicted at both its origin
+ * and the first relay is lost (PLAN.md, open item 16): rare with 64 records, several percent of runs with 12 or 32. A
+ * smaller store is therefore offered what it can hold, so S9 tests delivery over lossy links there and not overload. */
+#define S9_MESSAGES (LMESH_STORE_SIZE >= 64 ? 100u : LMESH_STORE_SIZE - 2u)
+#define S9_MESSAGES_MAX 100u
 #define S9_SPREAD_MS 1000u
 #define S9_LOSS_PCT 30u
 #define S9_LIFETIME_S 600u
 #define S9_RUN_MS 900000u
-#define S9_ROUTE_WAIT_MS 300000u
+#define S9_ROUTE_WAIT_MS PERIODS(30u)
 #define S10_PER_CLASS 4
 #define S10_SHORT_S 30u
 #define S10_SHORT_SLACK_MS 2000u
-#define S10_DETECT_MS 180000u
+#define S10_DETECT_MS PERIODS(18u)
 #define S10_HOLD_MS 90000u
 #define S10_RUN_MS 600000u
 #define WRR_SKIP_BOUND 6
@@ -1038,8 +1045,8 @@ static void scen_s9(sim_run *r)
 {
     traffic tr;
     sim_topo t;
-    static sim_track *tk[S9_MESSAGES];
-    uint32_t due[S9_MESSAGES];
+    static sim_track *tk[S9_MESSAGES_MAX];
+    uint32_t due[S9_MESSAGES_MAX];
     topo_line(&t, 4);
     msg_setup(r, &tr, &t, S9_LOSS_PCT, false);
     uint32_t w0 = r->net.now_ms;
@@ -1174,7 +1181,10 @@ static void scen_s10(sim_run *r)
     uint32_t retries0 = r->obs.msg.data_retries;
     int n = 0;
     for (int c = 0; c < 3; c++) {
-        for (int k = 0; k < S10_PER_CLASS; k++) {
+        /* With the short message this fills 13 records. A 12-record store gets one normal message fewer: the order check
+         * needs four urgent and two normal ones ahead of the first routine one. */
+        int held = LMESH_STORE_SIZE <= 12 && classes[c] == LMESH_PRIO_NORMAL ? S10_PER_CLASS - 1 : S10_PER_CLASS;
+        for (int k = 0; k < held; k++) {
             char text[24];
             snprintf(text, sizeof text, "S10 %c%d", prio_letter(classes[c]), k);
             tk[n++] = submit(r, NODE_A, ID_D, LMESH_MSG_TEXT, classes[c], LONG_LIFETIME_S, text);
@@ -1246,6 +1256,7 @@ static void scen_s10(sim_run *r)
 }
 
 static const unsigned s11_loads[] = {2, 4, 8, 16, 32};
+#define S11_LOAD_MAX (LMESH_STORE_SIZE / 2u)
 
 static unsigned queued_urgent(const sim_net *net, int node)
 {
@@ -1272,6 +1283,7 @@ static void scen_s11(sim_run *r)
     traffic tr;
     sim_topo t;
     unsigned load = s11_loads[(r->m.seed + 1u) % (sizeof s11_loads / sizeof s11_loads[0])];
+    load = load > S11_LOAD_MAX ? S11_LOAD_MAX : load;
     metric_set(&r->m, M_LOAD, load);
     topo_line(&t, 4);
     if (!msg_setup(r, &tr, &t, 0, false)) {
@@ -1630,7 +1642,7 @@ static void scen_s14(sim_run *r)
 #ifndef S15_LOSS_PCT
 #define S15_LOSS_PCT 30u
 #endif
-#define S15_RUN_MS (720u * (uint32_t)LMESH_HELLO_PERIOD_MS)
+#define S15_RUN_MS PERIODS(720u)
 #define S15_DETECT_BOUND_MS ((uint32_t)LMESH_PHI_MAX_SILENCE_MS + SAMPLE_MS)
 
 static uint32_t s15_events(const sim_run *r, lmesh_event_type type)

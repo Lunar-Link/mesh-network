@@ -546,12 +546,13 @@ static void test_wrr(void)
 {
     boot();
     add_neighbor(NB);
-    for (int i = 0; i < 12; i++) {
+    const int urgent = LMESH_STORE_SIZE > 12 ? 12 : LMESH_STORE_SIZE - 1; /* leaves a record for the routine one */
+    for (int i = 0; i < urgent; i++) {
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_URGENT, 0);
     }
     submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_ROUTINE, 0);
     int routine_at = -1;
-    for (int k = 0; k < 13; k++) {
+    for (int k = 0; k <= urgent; k++) {
         int f = step();
         CHECK(f >= 0);
         if (f < 0) {
@@ -566,11 +567,14 @@ static void test_wrr(void)
 
     boot();
     add_neighbor(NB);
-    for (int i = 0; i < 12; i++) {
+    /* Three rounds of the 4:2:1 schedule take 27 records; a smaller store gets as many whole rounds as it holds. */
+    const int rounds = LMESH_STORE_SIZE >= 27 ? 3 : LMESH_STORE_SIZE / 9;
+    CHECK(rounds >= 1);
+    for (int i = 0; i < 4 * rounds; i++) {
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_URGENT, 0);
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_NORMAL, 0);
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < rounds; i++) {
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_ROUTINE, 0);
     }
     int routine_pos[3] = {-1, -1, -1};
@@ -579,7 +583,7 @@ static void test_wrr(void)
     int max_run = 0;
     uint16_t last_id[LMESH_PRIO_COUNT] = {0, 0, 0};
     bool ordered = true;
-    for (int k = 0; k < 21; k++) {
+    for (int k = 0; k < 7 * rounds; k++) {
         int f = step();
         CHECK(f >= 0);
         if (f < 0) {
@@ -599,7 +603,10 @@ static void test_wrr(void)
         }
         ack(f, LMESH_ACK_ACCEPTED);
     }
-    CHECK(routine_pos[0] == 6 && routine_pos[1] == 13 && routine_pos[2] == 20);
+    CHECK(nr == rounds);
+    for (int i = 0; i < rounds; i++) {
+        CHECK(routine_pos[i] == 6 + 7 * i);
+    }
     CHECK(max_run <= 6);
     CHECK(ordered);
 }

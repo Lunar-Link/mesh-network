@@ -182,6 +182,11 @@ static void test_pagination(void)
             lmesh_route_update(&node_c, n, id, (uint16_t)(100 + id), 0);
         }
     }
+    /* A board's neighbor table can be smaller than the route table: the rest are destinations behind the first one. */
+    for (int i = LMESH_MAX_NEIGHBORS; i < LMESH_MAX_NODES; i++) {
+        lmesh_node_id id = (lmesh_node_id)(2 + i);
+        lmesh_route_update(&node_c, lmesh_neighbor_find(&node_c, 2), id, (uint16_t)(100 + id), 8);
+    }
     for (int i = 0; i < LMESH_MAX_NODES; i++) {
         CHECK(node_c.route.table[i].used && node_c.route.table[i].metric8 != LMESH_METRIC_INF);
     }
@@ -214,7 +219,7 @@ static void test_pagination(void)
     }
     CHECK(count == (int)total);
     CHECK(seen[50]);
-    for (int id = 2; id < 2 + LMESH_MAX_NEIGHBORS; id++) {
+    for (int id = 2; id < 2 + LMESH_MAX_NODES; id++) {
         CHECK(seen[id]);
     }
     CHECK(node_b.stats.rx_malformed == 0);
@@ -267,7 +272,9 @@ static void test_timing(void)
     node_a.now_ms = 3500;
     lmesh_hello_tick(&node_a);
     CHECK(node_a.nbr.hello_seq == 1);
-    CHECK(h->next_ms == 3500u + 8000u + 2500u);
+    /* The random source always returns 2500, so the period is its low end (-20 %) plus 2500 ms. */
+    const uint32_t second = 3500u + LMESH_HELLO_PERIOD_MS * 8u / 10u + 2500u;
+    CHECK(h->next_ms == second);
 
     node_a.now_ms = 4000;
     lmesh_hello_trigger(&node_a);
@@ -285,13 +292,13 @@ static void test_timing(void)
     lmesh_hello_tick(&node_a);
     CHECK(node_a.nbr.hello_seq == 2);
     CHECK(!h->trigger_pending && h->last_triggered_ms == 4498);
-    CHECK(h->next_ms == 14000);
+    CHECK(h->next_ms == second);
 
     node_a.now_ms = 4600;
     lmesh_hello_trigger(&node_a);
     CHECK(h->trigger_at_ms == 4498u + LMESH_TRIGGER_MIN_GAP_MS);
 
-    node_a.now_ms = 14000;
+    node_a.now_ms = second;
     lmesh_hello_tick(&node_a);
     CHECK(node_a.nbr.hello_seq == 3);
     CHECK(!h->trigger_pending);
