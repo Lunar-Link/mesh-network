@@ -279,6 +279,8 @@ static void fill_links(void)
     a->rssi = -91;
     a->snr = -7;
     a->last_heard_ms = 12345;
+    a->phi_mean_ms = 10000;
+    a->phi_sd_ms = 5000;
     lmesh_neighbor *b = &node.nbr.table[2];
     b->used = true;
     b->id = 5;
@@ -286,6 +288,8 @@ static void fill_links(void)
     b->rssi = -120;
     b->snr = 12;
     b->last_heard_ms = 400;
+    b->phi_mean_ms = 10000;
+    b->phi_sd_ms = 5000;
 }
 
 #define LINK_ROW1 "{\"id\":2,\"up\":true,\"bidir\":true,\"etx\":1.25,\"rxq\":200,\"txq\":180,\"rssi\":-91,\"snr\":-7,\"heard_ms\":12345,\"phi\":0.02,\"hello_at_ms\":0,\"hello_ms\":10000,\"hello_sd_ms\":5000}\n"
@@ -343,7 +347,7 @@ static void test_dumps(void)
     e->used = true;
     e->id = 4;
     e->last_heard_ms = 0;
-    node.now_ms = 200000;
+    node.now_ms = LMESH_NODE_STALE_MS + 50000; /* node 4 is past the limit, node 3 is not */
     EXPECT_CMD("nodes", "{\"node\":3,\"batt_mv\":3700,\"flags\":5,\"uptime_s\":86400,\"store\":2,\"lost\":1,"
                         "\"station\":\"N0X\",\"stale\":false,\"heard_ms\":100000,\"neighbors\":[[7,1.00],[4,\"inf\"]]}\n"
                         "{\"node\":4,\"batt_mv\":0,\"flags\":0,\"uptime_s\":0,\"store\":0,\"lost\":0,"

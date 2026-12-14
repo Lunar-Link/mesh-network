@@ -9,6 +9,47 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+# LMESH_PROFILE builds the library, simulator and tests with the settings one kind of board ships with:
+#   default  the values in lmesh_config.h
+#   radio    the radio environments' mesh timers, full tables (F446, L476)
+#   f103     the same timers with the Blue Pill tables
+#   u073     the same timers with the STM32U073 node board tables
+#   cmac     the same timers with AES-CMAC frame tags
+# The timers and the Blue Pill tables are read from platformio.ini, so the tests follow the firmware.
+set(LMESH_PROFILE default CACHE STRING "default, radio, f103, u073 or cmac")
+set_property(CACHE LMESH_PROFILE PROPERTY STRINGS default radio f103 u073 cmac)
+function(lmesh_ini_defines out key)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/platformio.ini)
+    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/platformio.ini ini)
+    string(REGEX MATCH "\n${key} = -D[^\n]*(\n  [^\n]*)*" entry "${ini}")
+    string(REGEX MATCHALL "LMESH_[A-Z0-9_]+=[0-9]+" defines "${entry}")
+    if(NOT defines)
+        message(FATAL_ERROR "no LMESH_ settings found for '${key}' in platformio.ini")
+    endif()
+    set(${out} ${defines} PARENT_SCOPE)
+endfunction()
+if(NOT LMESH_PROFILE STREQUAL "default")
+    lmesh_ini_defines(profile_defines timers)
+    if(LMESH_PROFILE STREQUAL "f103")
+        lmesh_ini_defines(tables custom_mcu_flags)
+        list(APPEND profile_defines ${tables})
+    elseif(LMESH_PROFILE STREQUAL "u073")
+        # [mcu_u073] in platformio.ini on the pcb-firmware branch; read them from there once it is merged.
+        list(APPEND profile_defines LMESH_STORE_SIZE=32 LMESH_MAX_NEIGHBORS=12 LMESH_FWD_CACHE=32)
+    elseif(LMESH_PROFILE STREQUAL "cmac")
+        # A made-up key for the radio driver tests, which include node_config.h. Host programs never reach the air. It goes
+        # in a header because bash, which is /bin/sh on macOS, expands the braces in -DNETWORK_KEY={1,2,...}.
+        list(APPEND profile_defines LMESH_TAG_CMAC=1)
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/test_key/network_key.h
+             "#define NETWORK_KEY {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}\n")
+        include_directories(${CMAKE_CURRENT_BINARY_DIR}/test_key)
+    elseif(NOT LMESH_PROFILE STREQUAL "radio")
+        message(FATAL_ERROR "unknown LMESH_PROFILE '${LMESH_PROFILE}'")
+    endif()
+    add_compile_definitions(${profile_defines})
+endif()
+message(STATUS "lmesh profile ${LMESH_PROFILE}: ${profile_defines}")
+
 add_library(lmesh STATIC
     lib/lmesh/src/aes.c
     lib/lmesh/src/frame.c
@@ -97,11 +138,34 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     lmesh_warnings(test_rylr498)
     add_test(NAME test_rylr498 COMMAND test_rylr498)
 
+    # A CMAC firmware build must stop without a key, with the published key and with one of the wrong length, and go
+    # through with a proper one. The headers are copied out of include/ so that a local network_key.h is not used.
+    if(NOT MSVC)
+        set(key_dir ${CMAKE_CURRENT_BINARY_DIR}/no_key)
+        configure_file(include/node_config.h ${key_dir}/node_config.h COPYONLY)
+        configure_file(include/key_check.h ${key_dir}/key_check.h COPYONLY)
+        function(cmac_key_test name expect)
+            file(WRITE ${key_dir}/${name}.c "${ARGN}\n#include \"key_check.h\"\nvoid f(void);\nvoid f(void) { check_network_key(); }\n")
+            add_test(NAME ${name}
+                     COMMAND ${CMAKE_C_COMPILER} -std=c11 -Os -DLMESH_TAG_CMAC=1 -I${key_dir}
+                             -I${CMAKE_CURRENT_SOURCE_DIR}/lib/lmesh/include -c ${key_dir}/${name}.c
+                             -o ${key_dir}/${name}.o)
+            if(expect)
+                set_tests_properties(${name} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+            endif()
+        endfunction()
+        cmac_key_test(cmac_refuses_no_key "needs its own network key" "")
+        cmac_key_test(cmac_refuses_published_key "NETWORK_KEY is the key published with the source"
+                      "#define NETWORK_KEY {0x4c, 0x75, 0x6e, 0x61, 0x72, 0x2d, 0x4c, 0x69, 0x6e, 0x6b, 0x20, 0x62, 0x65, 0x6e, 0x63, 0x68}")
+        cmac_key_test(cmac_refuses_short_key "NETWORK_KEY must have 16 bytes" "#define NETWORK_KEY {1}")
+        cmac_key_test(cmac_accepts_own_key "" "#define NETWORK_KEY {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}")
+    endif()
+
     add_test(NAME sim_smoke COMMAND lmesh_sim smoke 1)
-    foreach(scenario S1 S2 S3 S4 S5 S6 S13 S7 S8 S9 S10 S11 S12 S14 S15 ignore)
+    foreach(scenario S1 S2 S3 S4 S5 S6 S13 S7 S8 S9 S10 S11 S12 S14 S15 S16 ignore)
         add_test(NAME sim_${scenario} COMMAND lmesh_sim ${scenario} 1)
     endforeach()
-    foreach(scenario S3 S6 S9 S11 S15)
+    foreach(scenario S3 S6 S9 S11 S15 S16)
         add_test(NAME sim_sweep_${scenario}
                  COMMAND lmesh_sim sweep ${scenario} 20 --known ${CMAKE_CURRENT_SOURCE_DIR}/sim/regression_seeds.txt)
     endforeach()

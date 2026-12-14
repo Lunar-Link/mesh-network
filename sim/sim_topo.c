@@ -37,6 +37,16 @@ void topo_line(sim_topo *t, int n)
     }
 }
 
+void topo_mesh(sim_topo *t, int n)
+{
+    topo_clear(t, n);
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            topo_edge(t, i, j);
+        }
+    }
+}
+
 void topo_diamond(sim_topo *t)
 {
     topo_clear(t, 4);

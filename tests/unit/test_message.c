@@ -546,12 +546,13 @@ static void test_wrr(void)
 {
     boot();
     add_neighbor(NB);
-    for (int i = 0; i < 12; i++) {
+    const int urgent = LMESH_STORE_SIZE > 12 ? 12 : LMESH_STORE_SIZE - 1; /* leaves a record for the routine one */
+    for (int i = 0; i < urgent; i++) {
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_URGENT, 0);
     }
     submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_ROUTINE, 0);
     int routine_at = -1;
-    for (int k = 0; k < 13; k++) {
+    for (int k = 0; k <= urgent; k++) {
         int f = step();
         CHECK(f >= 0);
         if (f < 0) {
@@ -566,11 +567,14 @@ static void test_wrr(void)
 
     boot();
     add_neighbor(NB);
-    for (int i = 0; i < 12; i++) {
+    /* Three rounds of the 4:2:1 schedule take 27 records; a smaller store gets as many whole rounds as it holds. */
+    const int rounds = LMESH_STORE_SIZE >= 27 ? 3 : LMESH_STORE_SIZE / 9;
+    CHECK(rounds >= 1);
+    for (int i = 0; i < 4 * rounds; i++) {
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_URGENT, 0);
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_NORMAL, 0);
     }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < rounds; i++) {
         submit(NB, LMESH_MSG_TEXT, LMESH_PRIO_ROUTINE, 0);
     }
     int routine_pos[3] = {-1, -1, -1};
@@ -579,7 +583,7 @@ static void test_wrr(void)
     int max_run = 0;
     uint16_t last_id[LMESH_PRIO_COUNT] = {0, 0, 0};
     bool ordered = true;
-    for (int k = 0; k < 21; k++) {
+    for (int k = 0; k < 7 * rounds; k++) {
         int f = step();
         CHECK(f >= 0);
         if (f < 0) {
@@ -599,7 +603,10 @@ static void test_wrr(void)
         }
         ack(f, LMESH_ACK_ACCEPTED);
     }
-    CHECK(routine_pos[0] == 6 && routine_pos[1] == 13 && routine_pos[2] == 20);
+    CHECK(nr == rounds);
+    for (int i = 0; i < rounds; i++) {
+        CHECK(routine_pos[i] == 6 + 7 * i);
+    }
     CHECK(max_run <= 6);
     CHECK(ordered);
 }
@@ -817,6 +824,24 @@ static void send_receipt(lmesh_node_id from, uint16_t rid, uint16_t orig_id, uin
     CHECK(data_from(from, m, n) == want);
 }
 
+static void test_receipt_wrong_sender(void)
+{
+    boot();
+    add_neighbor(NB);
+    lmesh_msg_ref a = submit(FAR, LMESH_MSG_TEXT, LMESH_PRIO_NORMAL, 0);
+    lmesh_record *r = rec(ME, a.id);
+    uint8_t role = r->role;
+    int states = count_events(LMESH_EV_MSG_STATE);
+
+    send_receipt(NB, 100, a.id, LMESH_RESULT_DELIVERED, LMESH_ACK_ACCEPTED);
+    send_receipt(NB, 101, a.id, LMESH_RESULT_REJECTED, LMESH_ACK_ACCEPTED);
+    CHECK(rec(ME, a.id) == r && r->role == role);
+    CHECK(count_events(LMESH_EV_MSG_STATE) == states && node.stats.delivered == 0);
+
+    send_receipt(FAR, 100, a.id, LMESH_RESULT_DELIVERED, LMESH_ACK_ACCEPTED);
+    CHECK(last_state_is(a.id, LMESH_STATE_DELIVERED, LMESH_REASON_RECEIPT) && node.stats.delivered == 1);
+}
+
 static void test_receipt_at_origin(void)
 {
     boot();
@@ -972,6 +997,7 @@ int main(void)
     test_malformed();
     test_destination();
     test_receipt_at_origin();
+    test_receipt_wrong_sender();
     test_cancel();
     test_robustness();
     printf("%d checks, %d failures\n", checks, failures);

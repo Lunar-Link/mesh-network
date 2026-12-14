@@ -43,6 +43,7 @@ lmesh_err lmesh_init(lmesh_node *node, const lmesh_identity *ident, const lmesh_
     node->status.boot_ms = node->now_ms;
     node->status.reset_flag = true;
     node->flood.own_seq = (uint8_t)port->random(port->ctx);
+    lmesh_neighbor_init(node);
     lmesh_store_init(node);
     lmesh_status_init(node);
     lmesh_route_init(node);

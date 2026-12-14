@@ -234,6 +234,13 @@ static void test_accept_and_rebroadcast(void)
     CHECK(queued() == LMESH_TXQ_SIZE);
     CHECK(inbound(LMESH_FT_STATUS, 9, 200, 4, body, 4, 7));
     CHECK(!inbound(LMESH_FT_STATUS, 9, 200, 4, body, 4, 7));
+
+    /* The frame was handled but not passed on; the next copy heard is, once, and is not handled again. */
+    memset(&node.link.queue, 0, sizeof node.link.queue);
+    CHECK(!inbound(LMESH_FT_STATUS, 9, 200, 3, body, 4, 7));
+    CHECK(queued() == 1 && first_queued()->frame.buf[LMESH_HEADER_LEN + 2] == 2);
+    CHECK(!inbound(LMESH_FT_STATUS, 9, 200, 3, body, 4, 7));
+    CHECK(queued() == 1);
 }
 
 static void test_ring(void)

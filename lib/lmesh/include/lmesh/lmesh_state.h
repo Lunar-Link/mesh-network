@@ -45,6 +45,7 @@ typedef struct lmesh_link_state {
 
 typedef struct lmesh_flood_entry {
     bool used;
+    bool unforwarded; /* the transmit queue was full; pass on the next copy heard */
     lmesh_node_id origin;
     uint8_t seq;
 } lmesh_flood_entry;
@@ -79,6 +80,7 @@ typedef struct lmesh_neighbor {
     int8_t snr;
     uint32_t last_heard_ms;
     uint32_t last_hello_ms;
+    uint32_t probe_at_ms;
     uint32_t tx_quality_ms;
     lmesh_adv adv[LMESH_MAX_NODES];
     bool own_seqno_valid;
@@ -95,6 +97,8 @@ typedef struct lmesh_neighbor {
 
 typedef struct lmesh_neighbor_state {
     lmesh_neighbor table[LMESH_MAX_NEIGHBORS];
+    int32_t phi_y_q10;
+    uint32_t next_probe_ms;
     uint8_t hello_seq;
 } lmesh_neighbor_state;
 
@@ -110,6 +114,9 @@ typedef struct lmesh_hello_state {
 typedef struct lmesh_route {
     bool used;
     bool fd_valid;
+    bool req_waiting;
+    uint8_t req_repeats;
+    uint32_t req_retry_ms;
     lmesh_node_id dest;
     lmesh_node_id next_hop;
     uint8_t metric8;

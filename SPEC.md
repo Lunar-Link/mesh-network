@@ -166,7 +166,7 @@ Every transmission is one frame.
 The tag covers the header and payload. Two algorithms are selected at build time:
 
 - **CRC-32** (IEEE polynomial): detects corruption only. For bench work before keys are provisioned.
-- **AES-128-CMAC truncated to 32 bits** under the network key: detects corruption and rejects frames from nodes without the key. This is the deployment setting. It authenticates; it does not encrypt (X1).
+- **AES-128-CMAC truncated to 32 bits** under the network key: detects corruption and rejects frames from nodes without the key. This is the deployment setting; builds default to CRC-32, and `LMESH_TAG_CMAC` 1 selects it (the `_cmac` firmware environments). Nodes with different tags drop each other's frames, so a network changes over together. It authenticates; it does not encrypt (X1), and it does not stop a recorded frame from being replayed (Section 16).
 
 A frame whose tag does not verify is counted and dropped. Relays that rebroadcast a flooded frame recompute the tag because the transmitter, frame sequence, and hop limit change.
 
@@ -211,7 +211,7 @@ Used by `STATUS` and `ROUTE_REQ`. Every flooded payload begins with a three-byte
 | 1 | 1 | Flood sequence, per origin |
 | 2 | 1 | Hop limit remaining |
 
-On receipt, a node looks up (origin, flood sequence) in a cache of the last `LMESH_FLOOD_CACHE` (default 32) entries. A new entry is delivered to the owning module and, if the hop limit is above one, scheduled for one rebroadcast with the hop limit decremented after a random delay of one to three slots. A repeat is dropped. `STATUS` floods start with `LMESH_FLOOD_HOPS` (default `LMESH_MAX_HOPS`, 8, so a status reaches every node a message can reach) and `ROUTE_REQ` floods with `LMESH_ROUTE_REQ_HOPS` (default `LMESH_MAX_NODES`, 16, so a request always reaches its destination) (Rev. 2; Revision 1 used 4 for both, and in random 16-node topologies a request could not reach a destination more than four hops away, leaving the requester without a route while a path existed). The duplicate cache, not the hop limit, bounds the cost of a flood to one frame per node.
+On receipt, a node looks up (origin, flood sequence) in a cache of the last `LMESH_FLOOD_CACHE` (default 32) entries. A new entry is delivered to the owning module and, if the hop limit is above one, scheduled for one rebroadcast with the hop limit decremented after a random delay of one to three slots. A repeat is dropped, except that a frame that found the transmit queue full is passed on when its next copy is heard. `STATUS` floods start with `LMESH_FLOOD_HOPS` (default `LMESH_MAX_HOPS`, 8, so a status reaches every node a message can reach) and `ROUTE_REQ` floods with `LMESH_ROUTE_REQ_HOPS` (default `LMESH_MAX_NODES`, 16, so a request always reaches its destination) (Rev. 2; Revision 1 used 4 for both, and in random 16-node topologies a request could not reach a destination more than four hops away, leaving the requester without a route while a path existed). The duplicate cache, not the hop limit, bounds the cost of a flood to one frame per node.
 
 ---
 
@@ -227,7 +227,7 @@ Every node broadcasts a `HELLO` every `LMESH_HELLO_PERIOD_MS` (default 10 s) wit
 |---|---|---|
 | 0 | 1 | HELLO sequence, per node, wraps |
 | 1 | 2 | Sender's own route sequence number (Section 8.2) |
-| 3 | 1 | Flags: bit 0 `TRIGGERED`, bit 1 `MORE`: the route list continues in the next HELLO, bit 2 `PERIODIC`: sent on the periodic schedule (Rev. 3), bit 3 `PING`: answer with a triggered HELLO (Rev. 3) |
+| 3 | 1 | Flags: bit 0 `TRIGGERED`, bit 1 `MORE`: the route list continues in the next HELLO, bit 2 `PERIODIC`: sent on the periodic schedule (Rev. 3), bit 3 `PING`: answer with a triggered HELLO (Rev. 3), if the frame's receiver is all nodes or this one |
 | 4 | 1 | Neighbor count n |
 | 5 | 2n | n × (neighbor id, reception quality 0–255) |
 | 5 + 2n | 1 | Route count m |
@@ -238,6 +238,8 @@ Reception quality is the fraction of that neighbor's recent HELLOs this node has
 When the full route list does not fit in one frame, the sender rotates through it across consecutive HELLOs and sets `MORE` on all but the last page. With 16 nodes the whole list fits in one default frame.
 
 **Periodic flag and ping (Rev. 3).** `PERIODIC` marks the HELLO sent by the periodic timer, including one that also carries a due triggered update, so receivers can time the periodic schedule without counting triggered sends (Section 7.3). `lmesh_hello_ping()` sends a complete HELLO at once with `PING` set and neither of the other timing flags; it does not move the periodic timer, and a second ping within `LMESH_TRIGGER_MIN_GAP_MS` is refused with `LMESH_ERR_STATE`. A node hearing a ping schedules a triggered HELLO, subject to the usual trigger delay and rate limit, so within about `LMESH_TRIGGER_DELAY_MS` every neighbor in range has refreshed its entry at the pinging node.
+
+A HELLO that finds the transmit queue full is tried again after `LMESH_SEND_RETRY_MS`; its sequence number, its route page and the retraction repeats it carries are used up only by a HELLO that was queued.
 
 ### 7.2 Neighbor table
 
@@ -263,6 +265,9 @@ A neighbor is declared **down** when either its suspicion level φ reaches `LMES
 - From the ring, mean μ and standard deviation σ; σ is floored at `LMESH_PHI_MIN_SD_MS` (default half a period), because sixteen samples cannot show rare losses. With an empty ring μ is the HELLO period.
 - With t the time since any HELLO from the neighbor, φ(t) = −log10 P(next periodic HELLO later than t), using a normal distribution N(μ + `LMESH_PHI_PAUSE_MS`, σ²) and the logistic approximation of its tail: y = (t − μ − pause)/σ, z = y (1.5976 + 0.070566 y²), φ = log10(1 + e^z). φ = 1 means a 10 % chance the neighbor is still alive and merely late, φ = 2 a 1 % chance, and so on.
 - The arithmetic is integer (y and z in Q10, φ in hundredths, a 33-entry table for the tail term). φ is monotonic in t, so the time at which it reaches the threshold is computed once per interval sample as μ + pause + y*σ, where y* solves φ(y*) = threshold; the tick compares against that deadline as before.
+- The limit never exceeds `LMESH_PHI_MAX_SILENCE_MS` (default nine HELLO periods). Each long interval raises μ and σ and so the next limit; without the ceiling a link that degrades slowly would stretch its own timeout without bound, and a dead node on it would go unnoticed. A neighbor that reaches the ceiling is declared down although its φ is below the threshold.
+
+**Probe.** When an up neighbor has been silent for `LMESH_PROBE_AFTER_MS` (default 2.5 HELLO periods, so at least two HELLOs in a row were lost), the node sends it a ping (Section 7.1) addressed to that neighbor alone, and repeats it until the neighbor answers or is declared down. A node sends at most one probe per `LMESH_PROBE_GAP_MS` (default one HELLO period) whatever the number of quiet neighbors, each to the one whose turn is longest overdue: a probe is a full HELLO and costs another in reply. Other nodes in range use the frame as an ordinary HELLO and do not answer. A dead neighbor does not answer, so its silence limit still holds. `LMESH_PROBE_AFTER_MS` 0 turns it off.
 
 With the defaults (threshold 8.00, σ floor 5 s, no pause) a neighbor with a regular schedule is declared down after 36.1 s of silence, the same as Rev. 2, and a lossy neighbor later: S15 (PLAN.md Section 5) measures the trade. Building with `LMESH_PHI_ACCRUAL` 0 restores the Rev. 2 rule; φ is still computed and reported. The interface reads φ, μ and σ per neighbor from `lmesh_neighbors()` (`phi100`, `hello_interval_ms`, `hello_sd_ms`).
 
@@ -301,7 +306,7 @@ An advertisement (s, m) from a neighbor for destination D is **feasible** if m i
 - **Selection.** Among feasible advertisements from usable, up neighbors, select the one minimizing metric + link ETX. Ties favor the current next hop.
 - **Hysteresis.** Switch away from a working route only if the candidate is better by at least `LMESH_ROUTE_HYSTERESIS` (default 4, that is 0.5 ETX) on two consecutive evaluations. Switch at once if the current route is retracted, its next hop is down, or it has expired.
 - **Retraction.** When a destination becomes unreachable (its next hop went down, or the next hop advertised infinity, and no feasible alternative exists), the node advertises (current sequence number, infinity) for it in the next `LMESH_RETRACT_REPEATS` (default 3) HELLOs and raises `route lost`. Receiving infinity from the selected next hop retracts the route immediately.
-- **Expiry.** An advertisement not refreshed within `LMESH_ROUTE_HOLD_MS` (default 35 s, 3.5 HELLO periods) is treated as infinity.
+- **Expiry.** An advertisement not refreshed within `LMESH_ROUTE_HOLD_MS` (default 35 s, 3.5 HELLO periods), or within the silence limit of the neighbor that sent it (Section 7.3) if that is longer, is treated as infinity. A neighbor that is still up therefore keeps its routes; they go when it is declared down.
 - **Own entry.** A node advertises itself as (own sequence number, 0). A node is always its own best route to itself and never accepts a route to itself.
 - **Hop limit.** Independently of the above, a relay refuses a `DATA` message whose hop count has reached `LMESH_MAX_HOPS` (default 8) with `REFUSED_INVALID`, and a destination refuses one whose count exceeds it, so an eight-hop path still delivers; both count `hop_limit_drops` (Rev. 2). This bounds the damage of any transient loop.
 
@@ -319,7 +324,7 @@ When a node loses its selected route to D and every advertisement it holds for D
 | 3 | 1 | Destination D |
 | 4 | 2 | Requested sequence number: the feasibility distance's number plus one |
 
-D, on receiving a request for a number newer than its own, adopts the requested number and sends a triggered HELLO. The new number propagates and makes the surviving routes feasible. Requests for the same destination are rate-limited to one per `LMESH_ROUTE_REQ_GAP_MS` (default 5 s), and a request for a number D has already passed is ignored. Requests are flooded with the `LMESH_ROUTE_REQ_HOPS` limit (Section 6.4). Nodes other than D forward the request only through the flood mechanism; no node answers for another.
+D, on receiving a request for a number newer than its own, adopts the requested number and sends a triggered HELLO. The new number propagates and makes the surviving routes feasible. Requests for the same destination are rate-limited to one per `LMESH_ROUTE_REQ_GAP_MS` (default 5 s), and repeated after one, two, four... gaps, at most a HELLO period, each lengthened by a random 0 to 25 %, for as long as the node has only infeasible advertisements for D: a request is a single flood and can be lost on any hop. A request that found the transmit queue full is tried again after `LMESH_SEND_RETRY_MS`, and a request for a number D has already passed is ignored. Requests are flooded with the `LMESH_ROUTE_REQ_HOPS` limit (Section 6.4). Nodes other than D forward the request only through the flood mechanism; no node answers for another.
 
 Without this mechanism a node could remain stuck after a failure even though a path exists. It is small and it completes the loop-avoidance argument, so it is part of the baseline, not a stretch item.
 
@@ -384,12 +389,12 @@ At relays:
 At the origin:
 
 - When the origin's copy is accepted by a next hop, the record becomes an `ORIGIN_SHADOW`: the content is kept, the state is Transmitted, and an end-to-end timer starts at `LMESH_E2E_RETRY_MIN_MS` (default 30 s), doubling on each accepted re-send to `LMESH_E2E_RETRY_MAX_MS` (default 300 s): 30, 60, 120, 240, then 300 s (Rev. 2). If the timer fires before the receipt, the shadow is re-queued with `RESEND` set and forwarded again; relays and the destination dedup it. This covers a relay that loses power while holding the only copy.
-- A matching receipt sets the state to Delivered (`REJECTED` or `UNSUPPORTED` set Failed), raises the event with the result code, and releases the shadow. Receipts for unknown or already-delivered messages are acknowledged and ignored; a repeated receipt is answered `DUPLICATE` and counted (Rev. 2).
+- A receipt that names the message and comes from the message's own destination sets the state to Delivered (`REJECTED` or `UNSUPPORTED` set Failed), raises the event with the result code, and releases the shadow. Receipts for unknown or already-delivered messages, or from any other node, are acknowledged and ignored; a repeated receipt is answered `DUPLICATE` and counted (Rev. 2).
 - Receipts carry the `RESEND`-independent original id, so the first receipt to arrive wins whichever copy produced it.
 
 ### 9.7 Eviction
 
-When a message must be stored and the store is full, the node evicts in this order: the `RELAY` record of `ROUTINE` priority nearest to expiry, then `NORMAL`, then `ORIGIN_SHADOW` records nearest expiry, then `ORIGIN_COPY` records of lower priority than the arrival. An `URGENT` record is never evicted for a non-urgent arrival. If nothing is evictable the arrival is refused. Evicting an origin record sets its state to Failed. Evictions are counted and reported in status.
+When a message must be stored and the store is full, the node evicts in this order: the `RELAY` record of `ROUTINE` priority nearest to expiry, then `NORMAL`, then `ORIGIN_SHADOW` records nearest expiry, then `ORIGIN_COPY` records of lower priority than the arrival. An `URGENT` record is never evicted for a non-urgent arrival. A non-urgent message submitted at this node evicts only shadows of lower priority than its own: a message already sent may still be lost further on, and its shadow is the only copy that can be sent again, so the new one is refused and the application told. If nothing is evictable the arrival is refused. Evicting an origin record sets its state to Failed. Evictions are counted and reported in status.
 
 ### 9.8 Priority without starvation (M7)
 
@@ -546,8 +551,12 @@ Compile-time constants in `lmesh_config.h`; each can be overridden with a `-D` f
 | `LMESH_PHI_THRESHOLD` | 800 | φ in hundredths at which a neighbor is down. |
 | `LMESH_PHI_MIN_SD_MS` | `LMESH_HELLO_PERIOD_MS` / 2 | Floor on the interval standard deviation. |
 | `LMESH_PHI_PAUSE_MS` | 0 | Added to the mean interval before φ is computed. |
+| `LMESH_PHI_MAX_SILENCE_MS` | 9 × `LMESH_HELLO_PERIOD_MS` | Ceiling on the learned silence limit (90 s; 540 s with the radio builds' 60 s HELLO). |
+| `LMESH_PROBE_AFTER_MS` | 2.5 × `LMESH_HELLO_PERIOD_MS` | Silence after which a neighbor is pinged; 0 for never. |
+| `LMESH_PROBE_GAP_MS` | `LMESH_HELLO_PERIOD_MS` | Least time between a node's probes. |
+| `LMESH_SEND_RETRY_MS` | 1000 | Retry of a HELLO or route request that found the transmit queue full. |
 | `LMESH_ETX_WINDOW` | 16 | HELLOs in the loss estimate. |
-| `LMESH_ROUTE_HOLD_MS` | 35000 | Advertisement expiry. |
+| `LMESH_ROUTE_HOLD_MS` | 35000 | Advertisement expiry; the sender's silence limit applies if it is longer. |
 | `LMESH_ROUTE_HYSTERESIS` | 4 | 0.5 ETX, in 1/8 units. |
 | `LMESH_RETRACT_REPEATS` | 3 | HELLOs carrying a retraction. |
 | `LMESH_TRIGGER_DELAY_MS` | 1000 | Maximum delay of a triggered HELLO. |
@@ -633,7 +642,7 @@ Defined in outline here so that the baseline leaves room for them; not part of t
 - **Fragmentation** of content longer than one frame (header byte 7 reserved for it).
 - **Non-volatile store**: mirroring store records and dedup windows to flash or FRAM so messages survive a power loss (X2). The record checksum and flat layout are in the baseline for this reason.
 - **Duty-cycled receive and sleep**: the protocol already reports its next wake time; the platform decides when to sleep. Preamble-sniffing receive without time synchronization is the candidate mechanism.
-- **Replay protection** without a shared clock: a per-transmitter frame-sequence window at the link layer under the CMAC tag.
+- **Replay protection** without a shared clock: a per-transmitter frame-sequence window at the link layer under the CMAC tag. Until then CMAC does not stop a recorded frame: a replayed `HOP_ACK` is taken if its sender and 8-bit sequence match the frame in flight, and a replayed old HELLO passes for a restart and declares its sender down (Section 7.3).
 - **Broadcast text** to all nodes, as a flooded message type without receipts.
 - **Time distribution** for timestamps in the interface, by carrying the sender's clock in HELLO and adopting the highest.
 - **Link-layer collision model** in the simulator, to study C2 under load before hardware.

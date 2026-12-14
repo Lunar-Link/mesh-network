@@ -156,10 +156,11 @@ static void test_missed_hellos(void)
     lmesh_neighbor *n = lmesh_neighbor_touch(&node, 3, -70, 3);
     lmesh_neighbor_hello_seen(&node, n, 1, true, 255);
     uint32_t t = node.now_ms;
-    uint32_t limit = lmesh_neighbor_silence_limit_ms(n);
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(&node, n);
     CHECK(limit > LMESH_HELLO_PERIOD_MS);
 
     node.now_ms = t + limit - 1;
+    lmesh_neighbor_tick(&node); /* sends the probe, whose own wake would hide the deadline */
     node.next_wake_ms = node.now_ms + 1000000u;
     lmesh_neighbor_tick(&node);
     CHECK(n->up);
@@ -264,6 +265,10 @@ static void test_phi_math(void)
         prev = phi;
     }
     CHECK(prev > 10000);
+
+    setup(1);
+    const uint32_t y = (uint32_t)node.nbr.phi_y_q10;
+    CHECK(lmesh_phi100(y, 0, 1024) >= LMESH_PHI_THRESHOLD && lmesh_phi100(y - 1u, 0, 1024) < LMESH_PHI_THRESHOLD);
 }
 
 static void periodic_hello(lmesh_neighbor *n, uint8_t *seq, uint32_t after_ms)
@@ -286,13 +291,16 @@ static uint16_t query_phi(lmesh_node_id id)
     return 0xFFFF;
 }
 
+/* Times below are in HELLO periods, so the test means the same with the boards' timers. */
+#define PERIOD ((uint32_t)LMESH_HELLO_PERIOD_MS)
+
 static void test_phi_liveness(void)
 {
     setup(1);
     uint8_t seq = 0;
     lmesh_neighbor *n = lmesh_neighbor_touch(&node, 5, -70, 3);
     lmesh_neighbor_hello_seen(&node, n, ++seq, true, 255);
-    uint32_t boot_limit = lmesh_neighbor_silence_limit_ms(n);
+    uint32_t boot_limit = lmesh_neighbor_silence_limit_ms(&node, n);
     CHECK(n->phi_count == 0 && n->phi_mean_ms == LMESH_HELLO_PERIOD_MS && n->phi_sd_ms == LMESH_PHI_MIN_SD_MS);
     CHECK(lmesh_phi100(boot_limit, LMESH_HELLO_PERIOD_MS + LMESH_PHI_PAUSE_MS, LMESH_PHI_MIN_SD_MS) >=
           LMESH_PHI_THRESHOLD);
@@ -303,14 +311,14 @@ static void test_phi_liveness(void)
     CHECK(n->phi_count == 0 && n->periodic_valid);
 
     for (int i = 0; i < LMESH_PHI_WINDOW; i++) {
-        periodic_hello(n, &seq, i % 2 ? 9000u : 11000u);
+        periodic_hello(n, &seq, (i % 2 ? 9u : 11u) * (PERIOD / 10u));
     }
-    CHECK(n->phi_count == LMESH_PHI_WINDOW && n->phi_mean_ms == 10000u);
+    CHECK(n->phi_count == LMESH_PHI_WINDOW && n->phi_mean_ms == PERIOD);
     CHECK(n->phi_sd_ms == LMESH_PHI_MIN_SD_MS);
-    CHECK(lmesh_neighbor_silence_limit_ms(n) == boot_limit);
+    CHECK(lmesh_neighbor_silence_limit_ms(&node, n) == boot_limit);
 
     uint32_t t = node.now_ms;
-    uint32_t mean_ms = 10000u;
+    uint32_t mean_ms = PERIOD;
     CHECK(query_phi(5) == lmesh_phi100(0, mean_ms + LMESH_PHI_PAUSE_MS, LMESH_PHI_MIN_SD_MS));
     node.now_ms = t + mean_ms + LMESH_PHI_PAUSE_MS;
     CHECK(query_phi(5) == 30);
@@ -321,27 +329,27 @@ static void test_phi_liveness(void)
     CHECK(mid < late && late < LMESH_PHI_THRESHOLD);
     node.now_ms = t;
 
-    node.now_ms += 3000u;
+    node.now_ms += 3u * (PERIOD / 10u);
     lmesh_neighbor_touch(&node, 5, -70, 3);
     lmesh_neighbor_hello_seen(&node, n, ++seq, true, 255);
     lmesh_neighbor_hello_timing(&node, n, false);
-    CHECK(n->phi_count == LMESH_PHI_WINDOW && n->phi_mean_ms == 10000u);
+    CHECK(n->phi_count == LMESH_PHI_WINDOW && n->phi_mean_ms == PERIOD);
     CHECK(query_phi(5) <= 1);
 
     for (int i = 0; i < LMESH_PHI_WINDOW; i++) {
-        periodic_hello(n, &seq, (i % 4 == 0 ? 2u : 1u) * 10000u + (i % 3 == 0 ? 2000u : 0u) - 7000u * (i % 4 == 0));
+        periodic_hello(n, &seq, ((i % 4 == 0 ? 20u : 10u) + (i % 3 == 0 ? 2u : 0u) - 7u * (i % 4 == 0)) * (PERIOD / 10u));
     }
     CHECK(n->phi_sd_ms == LMESH_PHI_MIN_SD_MS);
 
     for (int i = 0; i < LMESH_PHI_WINDOW; i++) {
-        periodic_hello(n, &seq, (i % 3 == 0 ? 3u : 1u) * 10000u);
+        periodic_hello(n, &seq, (i % 3 == 0 ? 3u : 1u) * PERIOD);
     }
-    CHECK(n->phi_mean_ms > 15000u && n->phi_sd_ms > LMESH_PHI_MIN_SD_MS);
-    uint32_t lossy_limit = lmesh_neighbor_silence_limit_ms(n);
-    CHECK(lossy_limit > boot_limit + 10000u);
+    CHECK(n->phi_mean_ms > PERIOD * 3u / 2u && n->phi_sd_ms > LMESH_PHI_MIN_SD_MS);
+    uint32_t lossy_limit = lmesh_neighbor_silence_limit_ms(&node, n);
+    CHECK(lossy_limit > boot_limit + PERIOD);
 
     t = node.now_ms;
-    node.now_ms = t + boot_limit + 5000u;
+    node.now_ms = t + boot_limit + PERIOD / 2u;
     n_events = 0;
     lmesh_neighbor_tick(&node);
     CHECK(n->up && n_events == 0);
@@ -354,7 +362,63 @@ static void test_phi_liveness(void)
     lmesh_neighbor_touch(&node, 5, -70, 3);
     lmesh_neighbor_hello_seen(&node, n, ++seq, true, 255);
     CHECK(n->up && n->phi_count == 0 && !n->periodic_valid);
-    CHECK(lmesh_neighbor_silence_limit_ms(n) == boot_limit);
+    CHECK(lmesh_neighbor_silence_limit_ms(&node, n) == boot_limit);
+}
+
+/* Triggered HELLOs keep a neighbor up while its periodic ones are lost, so one interval can be longer than the limit
+ * itself. However long the intervals get, the limit stays at the ceiling. */
+static void test_silence_ceiling(void)
+{
+    setup(1);
+    uint8_t seq = 0;
+    lmesh_neighbor *n = lmesh_neighbor_touch(&node, 5, -70, 3);
+    lmesh_neighbor_hello_seen(&node, n, ++seq, true, 255);
+    lmesh_neighbor_hello_timing(&node, n, true);
+    for (uint32_t i = 1; i <= 2u * LMESH_PHI_WINDOW; i++) {
+        periodic_hello(n, &seq, (i % 2 ? 1u : i) * (uint32_t)LMESH_HELLO_PERIOD_MS);
+        CHECK(lmesh_neighbor_silence_limit_ms(&node, n) <= LMESH_PHI_MAX_SILENCE_MS);
+    }
+    CHECK(lmesh_neighbor_silence_limit_ms(&node, n) == LMESH_PHI_MAX_SILENCE_MS);
+
+    uint32_t t = node.now_ms;
+    node.now_ms = t + LMESH_PHI_MAX_SILENCE_MS - 1u;
+    lmesh_neighbor_tick(&node);
+    CHECK(n->up);
+    node.now_ms = t + LMESH_PHI_MAX_SILENCE_MS;
+    lmesh_neighbor_tick(&node);
+    CHECK(!n->up);
+}
+
+/* However many neighbors go quiet at once, probes leave one per gap, each to the next neighbor in turn, and do not pile up
+ * in the transmit queue of a node whose receiver is deaf. */
+static void test_probe_cap(void)
+{
+    setup(1);
+    uint32_t t = node.now_ms;
+    for (int i = 0; i < LMESH_MAX_NEIGHBORS; i++) {
+        node.now_ms = t + (uint32_t)(LMESH_MAX_NEIGHBORS - i);
+        lmesh_neighbor *n = lmesh_neighbor_touch(&node, (lmesh_node_id)(2 + i), -70, 3);
+        lmesh_neighbor_hello_seen(&node, n, 1, true, 255);
+    }
+    memset(&node.link.queue, 0, sizeof node.link.queue);
+    int sent = 0;
+    int last_to = 2 + LMESH_MAX_NEIGHBORS;
+    uint32_t start = t + (uint32_t)LMESH_MAX_NEIGHBORS + LMESH_PROBE_AFTER_MS;
+    for (node.now_ms = start; node.now_ms <= start + LMESH_HELLO_PERIOD_MS; node.now_ms += LMESH_HELLO_PERIOD_MS / 20u) {
+        lmesh_neighbor_tick(&node);
+        int queued = 0;
+        for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+            if (node.link.queue[i].used) {
+                queued++;
+                CHECK(node.link.queue[i].frame.buf[3] == last_to - 1);
+                last_to--;
+            }
+        }
+        CHECK(queued <= 1);
+        sent += queued;
+        memset(&node.link.queue, 0, sizeof node.link.queue);
+    }
+    CHECK(sent == LMESH_HELLO_PERIOD_MS / LMESH_PROBE_GAP_MS + 1);
 }
 
 int main(void)
@@ -366,6 +430,8 @@ int main(void)
     test_table_full();
     test_phi_math();
     test_phi_liveness();
+    test_silence_ceiling();
+    test_probe_cap();
     printf("%s (%d checks)\n", failures ? "FAILED" : "ok", checks);
     return failures ? 1 : 0;
 }

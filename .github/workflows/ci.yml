@@ -9,11 +9,12 @@ on:
 
 jobs:
   host-tests:
-    name: Host tests (${{ matrix.os }})
+    name: Host tests (${{ matrix.os }}, ${{ matrix.profile }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        profile: [default, radio, f103, u073, cmac]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +25,7 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install ninja
       - name: Configure
-        run: cmake -S . -B build -G Ninja
+        run: cmake -S . -B build -G Ninja -DLMESH_PROFILE=${{ matrix.profile }}
       - name: Build
         run: cmake --build build
       - name: Test
@@ -39,7 +40,8 @@ jobs:
         env: [rylr999_f446, rylr999_l476, rylr999_f103,
               rylr498_f446, rylr498_l476, rylr498_f103,
               lr1121_f446, lr1121_l476, lr1121_f103,
-              none_f446, none_l476, none_f103]
+              none_f446, none_l476, none_f103,
+              rylr999_f446_cmac, lr1121_l476_cmac]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -51,6 +53,9 @@ jobs:
           python-version: '3.12'
       - name: Install PlatformIO
         run: pip install platformio
+      - name: Make a throwaway network key (CMAC builds)
+        if: endsWith(matrix.env, '_cmac')
+        run: python -c "import os; print('#define NETWORK_KEY {' + ', '.join(map(str, os.urandom(16))) + '}')" > include/network_key.h
       - name: Build
         run: pio run -e ${{ matrix.env }}
 

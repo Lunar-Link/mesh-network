@@ -92,7 +92,7 @@ The folder is a PlatformIO project: `src/` is the firmware and `lib/lmesh/` is t
 | `sim/sim_topo.c` | Topologies: line, diamond, random connected graphs from a seed, BFS distances, diameter, kill candidates that keep the graph connected. |
 | `sim/sim_check.c` | Observation and checks: event and frame capture, convergence tracking, route-graph loop walk, per-hop metric identity, metrics and CSV output. |
 | `sim/sim_msg.c` | Message tracking: per-message state history, exactly-once delivery, one terminal state per message, hop-count bound, store-record disappearance audit. |
-| `sim/sim_scenarios.c` | Scenarios S1 to S15 of PLAN.md Section 5 plus S12L, and `terrain`: a crew walking a route over a link table, telemetry up every 30 s and messages down every 60 s, with physics and route outage per second and an optional timeline CSV. |
+| `sim/sim_scenarios.c` | Scenarios S1 to S16 of PLAN.md Section 5 plus S12L, and `terrain`: a crew walking a route over a link table, telemetry up every 30 s and messages down every 60 s, with physics and route outage per second and an optional timeline CSV. |
 | `sim/sim_terrain.c` | Terrain medium: reads a link table from `terrain-sims/models/linktable.py`, turns margin into frame loss with a logistic curve, sets RSSI and SNR, powers relays on at their drop time, and draws model error per seed (a common bias plus a per-pair offset that decorrelates along a mobile node's track). |
 | `sim/terrain/` | Link tables; `plan0.txt` is route plan 0 (design-reference EVA, 2 km) at SF9 with isotropic antennas, used by CTest. |
 | `sim/sim_console.c` | `lmesh_console [line\|ring\|diamond\|random] [nodes] [seed] [loss_pct]`: a simulated network with one node's line protocol on stdin and stdout, advanced by `@t <ms>` lines; `@kill`, `@revive`, `@cut`, `@join`, `@attach`, `@topo` control it. Drives `interface/` without boards. |
@@ -134,7 +134,9 @@ A link table for another route plan or placement comes from `terrain-sims` (`pyt
 
 The browser interface for a node is in `interface/`; `python interface/serve.py --sim` runs it against `lmesh_console`.
 
-CTest runs the unit tests, seed 1 of every scenario, 20-seed sweeps of S3, S6, S9, S11 and S15, and the terrain run on plan 0 (seed 1, and 10 seeds with model error). The build defaults to Release; a sweep of 200 seeds takes seconds.
+`-DLMESH_PROFILE=<name>` on the first command builds the library, simulator and tests with a board's settings: `radio` (the radio environments' timers), `f103` and `u073` (the same timers with that board's table sizes), `cmac` (the same timers with AES-CMAC tags) or `default`. Use a build folder per profile. Scenario times that wait for routing follow the HELLO period and offered loads follow the store size; CI runs all five.
+
+CTest runs the unit tests, seed 1 of every scenario, 20-seed sweeps of S3, S6, S9, S11, S15 and S16, and the terrain run on plan 0 (seed 1, and 10 seeds with model error). The build defaults to Release; a sweep of 200 seeds takes seconds.
 
 The board firmware builds with PlatformIO (the VS Code extension, or `pio` from its core) for a Nucleo-F446RE, a Nucleo-L476RG or a Blue Pill (STM32F103C8). The two Nucleo-64 boards take the same wiring; the Blue Pill has its own pin map and smaller tables (see below). Environments are named `<radio>_<chip>`, with chip `f446`, `l476` or `f103`. The radios are `rylr999` (`rylr999_f446` is the default), `lr1121` (the 433 MHz design radio), `rylr498` (a 433 MHz AT-command module) and `none` (no radio).
 
@@ -158,6 +160,14 @@ pio run -e rylr999_l476 -t upload
 ```
 
 Message ids, the route sequence number and the duplicate windows survive resets and re-flashing; a full chip erase clears them. On connect the node prints a `boot` event and, with the RYLR999, a `radio` event with `"state":"ready"` once the module is configured; then the commands of SPEC.md Section 11 work from any serial terminal.
+
+**Authenticated frames.** The `rylr999_f446_cmac` and `lr1121_l476_cmac` environments tag frames with AES-CMAC instead of CRC-32. They need the network's own key in `include/network_key.h`, which git ignores, and stop with an error without it, with the key published in this repository, or with one that is not 16 bytes:
+
+```
+python -c "import os; print('#define NETWORK_KEY {' + ', '.join(map(str, os.urandom(16))) + '}')" | Out-File -Encoding ascii include/network_key.h
+```
+
+Use the same file for every node, and flash them all: nodes with CMAC and nodes with CRC-32 drop each other's frames.
 
 **Blue Pill.** The `f103` environments run the same firmware on a Blue Pill (STM32F103C8T6: 20 KB of RAM, 64 KB of flash). They build, but no Blue Pill has run them yet.
 

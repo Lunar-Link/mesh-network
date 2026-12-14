@@ -11,6 +11,8 @@
 #define METRIC_MAX_FINITE 254u
 #define SWITCH_EVALUATIONS 2u
 
+_Static_assert(LMESH_SEND_RETRY_MS <= LMESH_ROUTE_REQ_GAP_MS, "a retried request must not wait longer than the gap");
+
 static size_t slot_of(const lmesh_node *node, const lmesh_route *r)
 {
     return (size_t)(r - node->route.table);
@@ -93,10 +95,17 @@ static uint8_t add_metric(uint8_t a, uint8_t b)
     return sum > METRIC_MAX_FINITE ? (uint8_t)METRIC_MAX_FINITE : (uint8_t)sum;
 }
 
-static bool adv_live(const lmesh_node *node, const lmesh_adv *a)
+/* An advertisement is kept at least as long as its sender is considered up: a lossy neighbor's learned silence limit can
+ * be longer than the route hold, and dropping its routes first would make the longer limit useless. */
+static uint32_t adv_expiry(const lmesh_node *node, const lmesh_neighbor *n, const lmesh_adv *a)
 {
-    return a->valid && a->metric8 != LMESH_METRIC_INF &&
-           !lmesh_time_reached(node->now_ms, a->rx_ms + LMESH_ROUTE_HOLD_MS);
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(node, n);
+    return a->rx_ms + (limit > (uint32_t)LMESH_ROUTE_HOLD_MS ? limit : (uint32_t)LMESH_ROUTE_HOLD_MS);
+}
+
+static bool adv_live(const lmesh_node *node, const lmesh_neighbor *n, const lmesh_adv *a)
+{
+    return a->valid && a->metric8 != LMESH_METRIC_INF && !lmesh_time_reached(node->now_ms, adv_expiry(node, n, a));
 }
 
 static void lower_fd(lmesh_route *r)
@@ -119,15 +128,37 @@ static void emit_route(lmesh_node *node, lmesh_event_type type, const lmesh_rout
     lmesh_emit(node, &ev);
 }
 
+/* Floods a request for a newer sequence number, at most one per gap. The flood can be lost on any hop, so the route tick
+ * repeats it after 1, 2, 4... gaps, at most a HELLO period, until a feasible route is back or no neighbor offers one at
+ * all. HELLOs that arrive in between do not shorten the wait, and up to a quarter is added at random so that
+ * destinations lost together do not stay in step. A request that found the transmit queue full was not sent and is
+ * tried again shortly. */
 static void maybe_request(lmesh_node *node, lmesh_route *r)
 {
     if (!r->fd_valid || !lmesh_time_reached(node->now_ms, r->last_req_ms + LMESH_ROUTE_REQ_GAP_MS)) {
         return;
     }
+    if (r->req_waiting && !lmesh_time_reached(node->now_ms, r->req_retry_ms)) {
+        return;
+    }
     uint8_t body[LMESH_ROUTE_REQ_BODY_LEN];
     lmesh_route_request_body(r, body);
-    r->last_req_ms = node->now_ms;
-    (void)lmesh_flood_originate(node, LMESH_FT_ROUTE_REQ, body, sizeof body);
+    uint32_t wait = LMESH_SEND_RETRY_MS;
+    if (lmesh_flood_originate(node, LMESH_FT_ROUTE_REQ, body, sizeof body) == LMESH_OK) {
+        wait = (uint32_t)LMESH_ROUTE_REQ_GAP_MS << r->req_repeats;
+        if (wait >= LMESH_HELLO_PERIOD_MS) {
+            wait = LMESH_HELLO_PERIOD_MS;
+        } else {
+            r->req_repeats++;
+        }
+        wait += lmesh_rand_range(node, 0, wait / 4u);
+        r->last_req_ms = node->now_ms;
+    } else {
+        r->last_req_ms = node->now_ms + LMESH_SEND_RETRY_MS - LMESH_ROUTE_REQ_GAP_MS;
+    }
+    r->req_waiting = true;
+    r->req_retry_ms = node->now_ms + wait;
+    lmesh_wake_at(node, r->req_retry_ms);
 }
 
 static void select_route(lmesh_node *node, lmesh_route *r)
@@ -146,7 +177,7 @@ static void select_route(lmesh_node *node, lmesh_route *r)
             continue;
         }
         const lmesh_adv *a = &n->adv[slot];
-        if (!adv_live(node, a)) {
+        if (!adv_live(node, n, a)) {
             continue;
         }
         if (!lmesh_route_feasible(r, a->seqno, a->metric8)) {
@@ -207,6 +238,8 @@ static void select_route(lmesh_node *node, lmesh_route *r)
     r->seqno = a->seqno;
     r->refreshed_ms = a->rx_ms;
     r->retract_left = 0;
+    r->req_waiting = false;
+    r->req_repeats = 0;
     lower_fd(r);
 
     if (changed) {
@@ -337,7 +370,7 @@ void lmesh_route_tick(lmesh_node *node)
             if (!a->valid) {
                 continue;
             }
-            uint32_t expiry = a->rx_ms + LMESH_ROUTE_HOLD_MS;
+            uint32_t expiry = adv_expiry(node, n, a);
             if (lmesh_time_reached(node->now_ms, expiry)) {
                 a->valid = false;
                 affected[s] = true;
@@ -353,6 +386,14 @@ void lmesh_route_tick(lmesh_node *node)
         }
         if (lmesh_time_reached(node->now_ms, r->last_req_ms + LMESH_ROUTE_REQ_GAP_MS)) {
             r->last_req_ms = node->now_ms - LMESH_ROUTE_REQ_GAP_MS;
+        }
+        if (r->req_waiting) {
+            if (lmesh_time_reached(node->now_ms, r->req_retry_ms)) {
+                r->req_waiting = false;
+                affected[s] = true;
+            } else {
+                lmesh_wake_at(node, r->req_retry_ms);
+            }
         }
         if (affected[s]) {
             select_route(node, r);

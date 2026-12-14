@@ -54,6 +54,10 @@
 #ifndef LMESH_HELLO_MISS_LIMIT
 #define LMESH_HELLO_MISS_LIMIT 3
 #endif
+/* Delay before a HELLO or route request that found the transmit queue full is tried again. */
+#ifndef LMESH_SEND_RETRY_MS
+#define LMESH_SEND_RETRY_MS 1000
+#endif
 #ifndef LMESH_ETX_WINDOW
 #define LMESH_ETX_WINDOW 16
 #endif
@@ -74,6 +78,19 @@
 #endif
 #ifndef LMESH_PHI_PAUSE_MS
 #define LMESH_PHI_PAUSE_MS 0
+#endif
+/* Ceiling on the learned silence limit, so a link that degrades step by step cannot stretch its own timeout. */
+#ifndef LMESH_PHI_MAX_SILENCE_MS
+#define LMESH_PHI_MAX_SILENCE_MS (9 * LMESH_HELLO_PERIOD_MS)
+#endif
+/* Silence after which an up neighbor is asked for a HELLO, once per HELLO period until it answers or is declared down.
+ * The default is just past two periods at full jitter, so two HELLOs in a row were lost. 0 turns probing off. */
+#ifndef LMESH_PROBE_AFTER_MS
+#define LMESH_PROBE_AFTER_MS (LMESH_HELLO_PERIOD_MS * 5 / 2)
+#endif
+/* Least time between a node's probes, whichever neighbors they go to. Each is a full HELLO and costs another in reply. */
+#ifndef LMESH_PROBE_GAP_MS
+#define LMESH_PROBE_GAP_MS LMESH_HELLO_PERIOD_MS
 #endif
 
 #ifndef LMESH_ROUTE_HOLD_MS

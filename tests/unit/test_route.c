@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "hello.h"
+#include "link.h"
 #include "neighbor.h"
 #include "route.h"
 
@@ -203,7 +204,9 @@ static void test_selection_and_requests(void)
     lmesh_route_update(&node, n4, 9, 5, 30);
     CHECK(r->next_hop == 2 && n_events == 3);
 
+    rnd_value = 0; /* no jitter on the request's repeat */
     lmesh_route_update(&node, n2, 9, 5, LMESH_METRIC_INF);
+    rnd_value = 4;
     CHECK(r->metric8 == LMESH_METRIC_INF && r->next_hop == LMESH_ID_NONE);
     CHECK(r->retract_left == LMESH_RETRACT_REPEATS);
     CHECK(lmesh_route_next_hop(&node, 9) == LMESH_ID_NONE);
@@ -302,14 +305,16 @@ static void test_expiry(void)
     CHECK(lmesh_route_next_hop(&node, 2) == 2);
     n_events = 0;
 
-    node.now_ms = t + LMESH_ROUTE_HOLD_MS - 1;
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(&node, n2);
+    uint32_t hold = limit > LMESH_ROUTE_HOLD_MS ? limit : LMESH_ROUTE_HOLD_MS;
+    node.now_ms = t + hold - 1;
     node.next_wake_ms = node.now_ms + 1000000u;
     lmesh_route_tick(&node);
     CHECK(lmesh_route_next_hop(&node, 2) == 2);
-    CHECK(node.next_wake_ms == t + LMESH_ROUTE_HOLD_MS);
+    CHECK(node.next_wake_ms == t + hold);
     CHECK(n_events == 0);
 
-    node.now_ms = t + LMESH_ROUTE_HOLD_MS;
+    node.now_ms = t + hold;
     lmesh_route_tick(&node);
     CHECK(lmesh_route_next_hop(&node, 2) == LMESH_ID_NONE);
     CHECK(!n2->adv[0].valid);
@@ -317,6 +322,158 @@ static void test_expiry(void)
 
     lmesh_route_update(&node, n2, 2, 1, 0);
     CHECK(lmesh_route_next_hop(&node, 2) == 2);
+}
+
+/* A lossy neighbor's silence limit exceeds the route hold. Its routes last as long as it is up, and go when it is
+ * declared down. */
+static void test_hold_follows_neighbor(void)
+{
+    setup(1);
+    lmesh_neighbor *n2 = usable(2, 8);
+    uint8_t seq = n2->last_hello_seq;
+    for (int i = 0; i <= LMESH_PHI_WINDOW; i++) {
+        node.now_ms += (i % 2 ? 1u : 3u) * (uint32_t)LMESH_HELLO_PERIOD_MS;
+        lmesh_neighbor_hello_seen(&node, n2, ++seq, true, 255);
+        lmesh_neighbor_hello_timing(&node, n2, true);
+    }
+    uint32_t t = node.now_ms;
+    uint32_t limit = lmesh_neighbor_silence_limit_ms(&node, n2);
+    CHECK(limit > LMESH_ROUTE_HOLD_MS + 1000u);
+    lmesh_route_update(&node, n2, 2, 1, 0);
+    lmesh_route_update(&node, n2, 3, 1, 8);
+    n_events = 0;
+
+    node.now_ms = t + LMESH_ROUTE_HOLD_MS + 1000u;
+    lmesh_neighbor_tick(&node);
+    lmesh_route_tick(&node);
+    CHECK(n2->up);
+    CHECK(lmesh_route_next_hop(&node, 2) == 2 && lmesh_route_next_hop(&node, 3) == 2);
+    CHECK(n_events == 0);
+
+    node.now_ms = t + limit;
+    lmesh_neighbor_tick(&node);
+    CHECK(!n2->up);
+    CHECK(lmesh_route_next_hop(&node, 2) == LMESH_ID_NONE && lmesh_route_next_hop(&node, 3) == LMESH_ID_NONE);
+}
+
+static int queued_requests(void)
+{
+    int c = 0;
+    for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+        const lmesh_txq_entry *e = &node.link.queue[i];
+        c += e->used && (e->frame.buf[0] & 0x0Fu) == LMESH_FT_ROUTE_REQ;
+    }
+    return c;
+}
+
+/* A route request that finds the transmit queue full does not use up its turn. */
+static void test_request_queue_full(void)
+{
+    static const uint8_t filler[1] = {0};
+    setup(1);
+    lmesh_neighbor *n2 = usable(2, 8);
+    lmesh_neighbor *n3 = usable(3, 8);
+    lmesh_route_update(&node, n2, 9, 5, 16);
+    lmesh_route_update(&node, n3, 9, 5, 30);
+    for (int i = 0; i < LMESH_TXQ_SIZE; i++) {
+        CHECK(lmesh_link_send(&node, LMESH_FT_STATUS, LMESH_ID_ALL, filler, sizeof filler, LMESH_PRIO_ROUTINE, 0, false,
+                              LMESH_OWNER_FLOOD, 0) == LMESH_OK);
+    }
+    lmesh_route_update(&node, n2, 9, 5, LMESH_METRIC_INF);
+    CHECK(lmesh_route_next_hop(&node, 9) == LMESH_ID_NONE && queued_requests() == 0);
+
+    uint32_t t = node.now_ms;
+    memset(&node.link.queue[0], 0, sizeof node.link.queue[0]);
+    node.now_ms = t + LMESH_SEND_RETRY_MS - 1u;
+    node.next_wake_ms = node.now_ms + 1000000u;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 0 && node.next_wake_ms == t + LMESH_SEND_RETRY_MS);
+    node.now_ms = t + LMESH_SEND_RETRY_MS;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 1);
+}
+
+/* A request is one flood and can be lost, so it is repeated, at growing gaps, for as long as only infeasible routes
+ * are left, and stops when a route is back. */
+static void test_request_repeats(void)
+{
+    setup(1);
+    rnd_value = 0; /* no jitter */
+    lmesh_neighbor *n2 = usable(2, 8);
+    lmesh_route_update(&node, n2, 9, 5, 16);
+    lmesh_route_update(&node, n2, 9, 5, 40);
+    CHECK(lmesh_route_next_hop(&node, 9) == LMESH_ID_NONE && queued_requests() == 1);
+
+    uint32_t gap = LMESH_ROUTE_REQ_GAP_MS;
+    for (int k = 0; k < 3; k++) {
+        memset(&node.link.queue, 0, sizeof node.link.queue);
+        node.now_ms += gap - 1u;
+        node.next_wake_ms = node.now_ms + 1000000u;
+        lmesh_route_tick(&node);
+        CHECK(queued_requests() == 0 && node.next_wake_ms == node.now_ms + 1u);
+        node.now_ms++;
+        lmesh_route_tick(&node);
+        CHECK(queued_requests() == 1);
+        gap = 2u * gap < LMESH_HELLO_PERIOD_MS ? 2u * gap : LMESH_HELLO_PERIOD_MS;
+    }
+
+    memset(&node.link.queue, 0, sizeof node.link.queue);
+    lmesh_route_update(&node, n2, 9, 6, 40);
+    CHECK(lmesh_route_next_hop(&node, 9) == 2);
+    node.now_ms += gap;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 0);
+    rnd_value = 4;
+}
+
+/* HELLOs that repeat an infeasible route must not cut the waits short: only the repeat schedule sends requests. */
+static void test_request_gaps_hold_under_hellos(void)
+{
+    const uint32_t step = LMESH_HELLO_PERIOD_MS / 20u;
+    const uint32_t run = 6u * LMESH_HELLO_PERIOD_MS;
+    int allowed = 1;
+    uint32_t at = 0;
+    for (uint32_t gap = LMESH_ROUTE_REQ_GAP_MS; at + gap <= run; allowed++) {
+        at += gap;
+        gap = 2u * gap < LMESH_HELLO_PERIOD_MS ? 2u * gap : LMESH_HELLO_PERIOD_MS;
+    }
+
+    setup(1);
+    rnd_value = 0;
+    lmesh_neighbor *n2 = usable(2, 8);
+    lmesh_route_update(&node, n2, 9, 5, 16);
+    int sent = 0;
+    for (uint32_t t = 0; t <= run; t += step) {
+        lmesh_route_update(&node, n2, 9, 5, 40);
+        lmesh_route_tick(&node);
+        sent += queued_requests();
+        memset(&node.link.queue, 0, sizeof node.link.queue);
+        node.now_ms += step;
+    }
+    CHECK(sent >= 3 && sent <= allowed);
+    rnd_value = 4;
+}
+
+/* Destinations lost together must not keep sending their repeats together. */
+static void test_request_jitter(void)
+{
+    setup(1);
+    lmesh_neighbor *n2 = usable(2, 8);
+    lmesh_route_update(&node, n2, 8, 5, 16);
+    lmesh_route_update(&node, n2, 9, 5, 16);
+    rnd_value = 0;
+    lmesh_route_update(&node, n2, 8, 5, 40);
+    rnd_value = 1000;
+    lmesh_route_update(&node, n2, 9, 5, 40);
+    CHECK(queued_requests() == 2);
+    memset(&node.link.queue, 0, sizeof node.link.queue);
+    node.now_ms += LMESH_ROUTE_REQ_GAP_MS;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 1);
+    node.now_ms += LMESH_ROUTE_REQ_GAP_MS / 4u;
+    lmesh_route_tick(&node);
+    CHECK(queued_requests() == 2);
+    rnd_value = 4;
 }
 
 static void test_own_seqno(void)
@@ -378,6 +535,11 @@ int main(void)
     test_selection_and_requests();
     test_neighbor_down_retraction();
     test_expiry();
+    test_hold_follows_neighbor();
+    test_request_queue_full();
+    test_request_repeats();
+    test_request_gaps_hold_under_hellos();
+    test_request_jitter();
     test_own_seqno();
     printf("%s (%d checks)\n", failures ? "FAILED" : "ok", checks);
     return failures ? 1 : 0;

@@ -1,5 +1,6 @@
 build/
 build-*/
 .pio/
+include/network_key.h
 .DS_Store
 .vscode/

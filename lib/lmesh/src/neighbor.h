@@ -4,13 +4,14 @@
 
 #include "internal.h"
 
+void lmesh_neighbor_init(lmesh_node *node);
 lmesh_neighbor *lmesh_neighbor_find(lmesh_node *node, lmesh_node_id id);
 lmesh_neighbor *lmesh_neighbor_touch(lmesh_node *node, lmesh_node_id id, int16_t rssi, int8_t snr);
 void lmesh_neighbor_hello_seen(lmesh_node *node, lmesh_neighbor *n, uint8_t hello_seq, bool listed_us,
                                uint8_t their_rx_quality);
 bool lmesh_neighbor_restart_check(lmesh_node *node, lmesh_neighbor *n, uint8_t hello_seq, uint16_t own_seqno);
 void lmesh_neighbor_hello_timing(lmesh_node *node, lmesh_neighbor *n, bool periodic);
-uint32_t lmesh_neighbor_silence_limit_ms(const lmesh_neighbor *n);
+uint32_t lmesh_neighbor_silence_limit_ms(const lmesh_node *node, const lmesh_neighbor *n);
 uint16_t lmesh_neighbor_phi100(const lmesh_node *node, const lmesh_neighbor *n);
 uint16_t lmesh_phi100(uint32_t elapsed_ms, uint32_t mean_ms, uint32_t sd_ms);
 void lmesh_neighbor_drop(lmesh_node *node, lmesh_node_id id);
