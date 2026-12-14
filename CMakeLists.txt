@@ -37,8 +37,12 @@ if(NOT LMESH_PROFILE STREQUAL "default")
         # [mcu_u073] in platformio.ini on the pcb-firmware branch; read them from there once it is merged.
         list(APPEND profile_defines LMESH_STORE_SIZE=32 LMESH_MAX_NEIGHBORS=12 LMESH_FWD_CACHE=32)
     elseif(LMESH_PROFILE STREQUAL "cmac")
-        # A made-up key for the radio driver tests, which include node_config.h. Host programs never reach the air.
-        list(APPEND profile_defines LMESH_TAG_CMAC=1 "NETWORK_KEY={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16}")
+        # A made-up key for the radio driver tests, which include node_config.h. Host programs never reach the air. It goes
+        # in a header because bash, which is /bin/sh on macOS, expands the braces in -DNETWORK_KEY={1,2,...}.
+        list(APPEND profile_defines LMESH_TAG_CMAC=1)
+        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/test_key/network_key.h
+             "#define NETWORK_KEY {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}\n")
+        include_directories(${CMAKE_CURRENT_BINARY_DIR}/test_key)
     elseif(NOT LMESH_PROFILE STREQUAL "radio")
         message(FATAL_ERROR "unknown LMESH_PROFILE '${LMESH_PROFILE}'")
     endif()
